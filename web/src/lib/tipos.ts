@@ -6,8 +6,17 @@ export const MotivoRechazo = z.enum([
   "no_relacionada",
   "persona_en_primer_plano",
   "sin_recipiente_visible",
+  "captura_o_meme",
+  "objeto_irrelevante",
+  "angulo_sin_boca_visible",
+  "no_se_pudo_analizar",
 ]);
 
+// TODO(verificar con Minsa): docs/procedimientos_minsa_dengue.md no distingue
+// aniegos o desagües fecales abiertos de los criaderos de Aedes aegypti (serían
+// más bien de Culex, riesgo distinto). No se agrega un tipo_recipiente ni una
+// accion_recomendada nuevos (p. ej. `aniego_desague` / `derivar_a_saneamiento`)
+// hasta tener esa fuente oficial; mientras tanto esos casos caen en `otro`.
 export const TipoRecipiente = z.enum([
   "tanque_cisterna",
   "balde_bidon_cilindro",
@@ -42,21 +51,79 @@ export const TapaEstado = z.enum([
   "no_se_puede_determinar",
 ]);
 
+export const OrigenAnalisis = z.enum(["ia", "manual"]);
+
+/** Estado físico observable del recipiente (categoría de la app, no es contenido sanitario). */
+export const EstadoRecipiente = z.enum([
+  "con_agua_limpia_o_estancada",
+  "vacio_destapado",
+  "vacio_tapado",
+  "seco_boca_arriba",
+  "no_se_puede_determinar",
+]);
+
+/** Señales visuales cortas que respaldan la lectura del modelo. Lista corta, nunca un diagnóstico. */
+export const SenalVisual = z.enum([
+  "paredes_con_restos_organicos",
+  "agua_turbia_o_verdosa",
+  "vegetacion_o_musgo",
+  "acumulacion_de_basura",
+  "sin_senales_particulares",
+]);
+
+/**
+ * Reemplaza a `larvas_visibles` (B2): nunca afirma una certeza absoluta.
+ * Solo "posibles" larvas o pupas, nunca "confirmado".
+ */
+export const PosibleOrganismoVisible = z.enum([
+  "ninguno_visible",
+  "posibles_larvas_o_pupas",
+  "no_se_puede_determinar",
+]);
+
+/** Qué tan peligroso es el recipiente desde el punto de vista entomológico (B1). */
+export const NivelRiesgo = z.enum(["alto", "medio", "bajo"]);
+
+/** Qué tan segura está la IA de lo que observó en la foto (B1), separado del riesgo. */
+export const NivelConfianza = z.enum(["alta", "media", "baja"]);
+
+/**
+ * Orden de campos pensado para favorecer el "visual grounding" (B2): primero
+ * la validez, luego lo observable en la imagen, después la clasificación y al
+ * final la interpretación (riesgo/confianza/recomendación). Si cambias el
+ * orden, actualiza también `ESQUEMA_ANALISIS`/`propertyOrdering` en
+ * `server/ia/analizar-con-modelo.ts` y `prompts/analisis_foto.md`.
+ */
 export const AnalisisSchema = z.object({
   es_valida: z.boolean(),
   motivo_rechazo: MotivoRechazo.nullable(),
-  tipo_recipiente: TipoRecipiente.nullable(),
+  estado_recipiente: EstadoRecipiente.nullable(),
   agua_visible: TriEstado,
+  senales_visuales: z.array(SenalVisual).max(5).default([]),
+  posible_organismo_visible: PosibleOrganismoVisible,
   tiene_tapa: TapaEstado,
-  larvas_visibles: TriEstado,
-  confianza_ia: z.number().min(0).max(1),
-  explicacion: z.string().max(240),
+  tipo_recipiente: TipoRecipiente.nullable(),
+  nivel_confianza: NivelConfianza,
+  nivel_riesgo: NivelRiesgo.nullable(),
+  recomendacion_inmediata: z.string().max(160),
   accion_recomendada: AccionRecomendada.nullable(),
+  explicacion: z.string().max(240),
+  // Legado: numérico 0-1, se sigue guardando por compatibilidad con datos
+  // semilla y con la columna `confianza_ia` de Supabase. Se deriva de
+  // `nivel_confianza`/`nivel_riesgo` en el servidor, nunca lo decide el
+  // modelo por separado (ver lib/prioridad.ts).
+  confianza_ia: z.number().min(0).max(1).default(0),
+  origen_analisis: OrigenAnalisis.default("ia"),
 });
 
 export type Analisis = z.infer<typeof AnalisisSchema>;
 export type TipoRecipienteId = z.infer<typeof TipoRecipiente>;
 export type AccionRecomendadaId = z.infer<typeof AccionRecomendada>;
+export type MotivoRechazoId = z.infer<typeof MotivoRechazo>;
+export type NivelRiesgoId = z.infer<typeof NivelRiesgo>;
+export type NivelConfianzaId = z.infer<typeof NivelConfianza>;
+export type PosibleOrganismoVisibleId = z.infer<typeof PosibleOrganismoVisible>;
+export type EstadoRecipienteId = z.infer<typeof EstadoRecipiente>;
 export type SemaforoNivel = "alta" | "media" | "baja";
 export type EstadoFoco =
   | "pendiente"
@@ -79,4 +146,28 @@ export const ETIQUETAS_RECIPIENTE: Record<TipoRecipienteId, string> = {
   inservibles_acumulados: "Inservibles acumulados",
   charco_agua_estancada: "Charco de agua estancada",
   otro: "Otro recipiente",
+};
+
+/**
+ * Riesgo entomológico base por tipo de recipiente (B1), usado cuando no hay
+ * lectura de la IA (reporte manual, A1) o para rellenar datos semilla
+ * antiguos. Basado en docs/procedimientos_minsa_dengue.md §4.1: los
+ * recipientes rígidos que acumulan y guardan agua son el foco principal;
+ * los que el Minsa pide vaciar o cambiar a diario tienen menor riesgo
+ * mientras se siga esa recomendación.
+ */
+export const RIESGO_BASE_POR_TIPO: Record<TipoRecipienteId, z.infer<typeof NivelRiesgo>> = {
+  tanque_cisterna: "alto",
+  balde_bidon_cilindro: "alto",
+  llanta: "alto",
+  piscina_armable: "alto",
+  inservibles_acumulados: "alto",
+  charco_agua_estancada: "alto",
+  canaleta_techo: "medio",
+  botella_lata_envase: "medio",
+  maceta_plato: "medio",
+  otro: "medio",
+  florero: "bajo",
+  bebedero_animales: "bajo",
+  planta_acuatica_bambu: "bajo",
 };

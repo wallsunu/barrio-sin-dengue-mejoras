@@ -2,16 +2,20 @@ import "server-only";
 import { randomUUID } from "crypto";
 import { buscarCasos } from "@/lib/casos";
 import { calcularPrioridad } from "@/lib/prioridad";
-import type { Analisis } from "@/lib/tipos";
+import type { Analisis, NivelConfianzaId, NivelRiesgoId } from "@/lib/tipos";
 import {
   actualizarFoco,
   insertarConfirmacion,
   obtenerFoco,
+  subirFotoConfirmacion,
 } from "@/server/repositorios/focos";
 
 export async function confirmarSigueAhi(args: {
   foco_id: string;
   dispositivo_id: string;
+  // D1: foto adicional opcional, con las mismas reglas de privacidad que
+  // un reporte nuevo (solo focos públicos llegan hasta aquí).
+  foto?: Buffer | null;
 }) {
   const foco = await obtenerFoco(args.foco_id);
   if (!foco) {
@@ -21,10 +25,21 @@ export async function confirmarSigueAhi(args: {
     });
   }
 
+  const confirmacion_id = randomUUID();
+  let foto_path: string | null = null;
+  if (args.foto && args.foto.byteLength > 0) {
+    foto_path = await subirFotoConfirmacion(
+      foco.id,
+      confirmacion_id,
+      args.foto,
+    );
+  }
+
   const res = await insertarConfirmacion({
-    id: randomUUID(),
+    id: confirmacion_id,
     foco_id: args.foco_id,
     dispositivo_id: args.dispositivo_id,
+    foto_path,
   });
   if (res === "duplicado") {
     throw Object.assign(
@@ -44,11 +59,11 @@ export async function confirmarSigueAhi(args: {
   );
   const analisis: Pick<
     Analisis,
-    "confianza_ia" | "agua_visible" | "larvas_visibles"
+    "nivel_riesgo" | "nivel_confianza" | "posible_organismo_visible"
   > = {
-    confianza_ia: Number(foco.confianza_ia),
-    agua_visible: "no_se_puede_determinar",
-    larvas_visibles: "no_se_puede_determinar",
+    nivel_riesgo: (foco.nivel_riesgo as NivelRiesgoId | null) ?? null,
+    nivel_confianza: (foco.nivel_confianza as NivelConfianzaId) ?? "media",
+    posible_organismo_visible: "no_se_puede_determinar",
   };
   const desglose = calcularPrioridad({
     analisis,

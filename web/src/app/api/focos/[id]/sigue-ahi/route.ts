@@ -13,10 +13,25 @@ export async function POST(
 ) {
   try {
     const { id } = await ctx.params;
-    const body = Body.parse(await req.json());
+    const contentType = req.headers.get("content-type") ?? "";
+    let body: z.infer<typeof Body>;
+    let foto: Buffer | null = null;
+
+    if (contentType.includes("multipart/form-data")) {
+      const form = await req.formData();
+      body = Body.parse({ dispositivo_id: form.get("dispositivo_id") });
+      const archivo = form.get("foto");
+      if (archivo instanceof File && archivo.size > 0) {
+        foto = Buffer.from(await archivo.arrayBuffer());
+      }
+    } else {
+      body = Body.parse(await req.json());
+    }
+
     const data = await confirmarSigueAhi({
       foco_id: id,
       dispositivo_id: body.dispositivo_id,
+      foto,
     });
     return NextResponse.json(ok(data));
   } catch (e) {

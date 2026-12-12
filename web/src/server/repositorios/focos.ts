@@ -1,12 +1,44 @@
 import "server-only";
+import { randomUUID } from "crypto";
+import { metrosEntre } from "@/lib/agrupacion";
 import { getSupabase } from "@/lib/supabase";
 import {
   memoriaConfirmaciones,
   memoriaFocos,
+  memoriaRechazos,
   memoriaReportes,
   type FocoRow,
   type ReporteRow,
 } from "./memoria";
+
+/**
+ * Registra una foto rechazada (B1): nunca crea un foco, solo queda en
+ * `rechazos` para transparencia y para el antiabuso de 9.4.
+ */
+export async function insertarRechazo(args: {
+  dispositivo_id: string;
+  motivo: string;
+  foto_hash?: string | null;
+}): Promise<void> {
+  const creado_en = new Date().toISOString();
+  const sb = getSupabase();
+  if (sb) {
+    await sb.from("rechazos").insert({
+      id: randomUUID(),
+      dispositivo_id: args.dispositivo_id,
+      motivo: args.motivo,
+      foto_hash: args.foto_hash ?? null,
+      creado_en,
+    });
+    return;
+  }
+  memoriaRechazos.push({
+    dispositivo_id: args.dispositivo_id,
+    motivo: args.motivo,
+    foto_hash: args.foto_hash ?? null,
+    creado_en,
+  });
+}
 
 export async function listarFocosVisiblesBbox(args: {
   minLat: number;
@@ -36,6 +68,52 @@ export async function listarFocosVisiblesBbox(args: {
       f.lat <= args.maxLat &&
       f.lng >= args.minLng &&
       f.lng <= args.maxLng,
+  );
+}
+
+const ACTIVOS: ReadonlyArray<FocoRow["estado"]> = [
+  "pendiente",
+  "en_intervencion",
+];
+
+/**
+ * D1: focos públicos activos cerca de un punto, para ofrecer "Confirmar
+ * que sigue aquí (+1)" antes de crear un reporte nuevo. Nunca devuelve
+ * focos de vivienda (espacio = "casa"), sin importar el radio.
+ */
+export async function listarFocosPublicosCercanos(args: {
+  lat: number;
+  lng: number;
+  radioMetros: number;
+}): Promise<FocoRow[]> {
+  // Caja un poco más ancha que el radio exacto para filtrar antes del
+  // cálculo preciso (1 grado de latitud ≈ 111 km).
+  const delta = (args.radioMetros * 1.5) / 111_000;
+  const sb = getSupabase();
+  let candidatos: FocoRow[];
+  if (sb) {
+    const { data, error } = await sb
+      .from("focos")
+      .select("*")
+      .eq("espacio", "publico")
+      .in("estado", ACTIVOS)
+      .gte("lat", args.lat - delta)
+      .lte("lat", args.lat + delta)
+      .gte("lng", args.lng - delta)
+      .lte("lng", args.lng + delta);
+    if (error) throw error;
+    candidatos = (data ?? []) as FocoRow[];
+  } else {
+    candidatos = memoriaFocos.filter(
+      (f) =>
+        f.espacio === "publico" &&
+        ACTIVOS.includes(f.estado) &&
+        Math.abs(f.lat - args.lat) <= delta &&
+        Math.abs(f.lng - args.lng) <= delta,
+    );
+  }
+  return candidatos.filter(
+    (f) => metrosEntre({ lat: args.lat, lng: args.lng }, f) <= args.radioMetros,
   );
 }
 
@@ -75,6 +153,31 @@ export async function listarFocosCercanos(args: {
       Math.abs(f.lat - args.lat) <= delta &&
       Math.abs(f.lng - args.lng) <= delta,
   );
+}
+
+export async function subirFotoConfirmacion(
+  focoId: string,
+  confirmacionId: string,
+  foto: Buffer,
+): Promise<string | null> {
+  const sb = getSupabase();
+  if (!sb) return `memoria/${focoId}/confirmaciones/${confirmacionId}.jpg`;
+  const path = `confirmaciones/${focoId}/${confirmacionId}.jpg`;
+  const { error } = await sb.storage.from("fotos").upload(path, foto, {
+    contentType: "image/jpeg",
+    upsert: true,
+  });
+  if (error) {
+    console.info(
+      JSON.stringify({
+        evento: "upload_foto_confirmacion",
+        ok: false,
+        error: error.message,
+      }),
+    );
+    return null;
+  }
+  return path;
 }
 
 export async function insertarFoco(foco: FocoRow): Promise<FocoRow> {
@@ -170,14 +273,17 @@ export async function insertarConfirmacion(args: {
   id: string;
   foco_id: string;
   dispositivo_id: string;
+  foto_path?: string | null;
 }): Promise<"ok" | "duplicado"> {
   const sb = getSupabase();
   const creado_en = new Date().toISOString();
+  const foto_path = args.foto_path ?? null;
   if (sb) {
     const { error } = await sb.from("confirmaciones").insert({
       id: args.id,
       foco_id: args.foco_id,
       dispositivo_id: args.dispositivo_id,
+      foto_path,
       creado_en,
     });
     if (error) {
@@ -194,6 +300,12 @@ export async function insertarConfirmacion(args: {
   ) {
     return "duplicado";
   }
-  memoriaConfirmaciones.push({ ...args, creado_en });
+  memoriaConfirmaciones.push({
+    id: args.id,
+    foco_id: args.foco_id,
+    dispositivo_id: args.dispositivo_id,
+    foto_path,
+    creado_en,
+  });
   return "ok";
 }

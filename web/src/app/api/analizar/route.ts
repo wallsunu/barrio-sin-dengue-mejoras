@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fail, ok } from "@/lib/api";
 import { analizarFoto } from "@/server/servicios/analizarFoto";
+import { firmarAnalisis } from "@/server/ia/analisis-token";
+
+// El análisis tiene un presupuesto interno de ~25 s (ver analizar-con-modelo.ts);
+// se deja margen para la subida de la foto y el resto de la petición.
+export const maxDuration = 30;
 
 const Espacio = z.enum(["publico", "casa"]);
 
@@ -10,6 +15,9 @@ export async function POST(req: Request) {
     const form = await req.formData();
     const archivo = form.get("foto");
     const espacioRaw = form.get("espacio") ?? "publico";
+    const dispositivoRaw = form.get("dispositivo_id");
+    const dispositivo_id =
+      typeof dispositivoRaw === "string" && dispositivoRaw ? dispositivoRaw : null;
 
     const espacioParsed = Espacio.safeParse(espacioRaw);
     if (!espacioParsed.success) {
@@ -32,9 +40,18 @@ export async function POST(req: Request) {
       buffer,
       mime,
       espacio: espacioParsed.data,
+      dispositivo_id,
     });
 
-    return NextResponse.json(ok(data));
+    // Solo se firma un token cuando hay un análisis real y válido de la IA.
+    // Un respaldo honesto o una foto rechazada nunca generan un token: el
+    // vecino no puede enviar un reporte a partir de eso (ver A1).
+    const analisis_token =
+      data.analisis_disponible && data.analisis.es_valida
+        ? firmarAnalisis(data.foto_hash, data.analisis)
+        : null;
+
+    return NextResponse.json(ok({ ...data, analisis_token }));
   } catch (e) {
     const err = e as { codigo?: string; status?: number; message?: string };
     return NextResponse.json(

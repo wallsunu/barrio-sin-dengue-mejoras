@@ -69,12 +69,14 @@ export async function asegurarSemillasAutoridad(args: {
     const p = plantillas[i];
     const tipo = TIPOS[i % TIPOS.length];
     const accion = ACCIONES[i % ACCIONES.length];
+    const nivel_riesgo = p.semaforo === "alta" ? "alto" : p.semaforo === "media" ? "medio" : "bajo";
+    const nivel_confianza = p.semaforo === "baja" ? "media" : "alta";
     const confianza = p.semaforo === "alta" ? 0.92 : p.semaforo === "media" ? 0.7 : 0.45;
     const desglose = calcularPrioridad({
       analisis: {
-        confianza_ia: confianza,
-        agua_visible: "si",
-        larvas_visibles: i === 0 ? "si" : "no_se_puede_determinar",
+        nivel_riesgo,
+        nivel_confianza,
+        posible_organismo_visible: i === 0 ? "posibles_larvas_o_pupas" : "no_se_puede_determinar",
       },
       confirmaciones: i % 3,
       incidenciaX100mil: 500,
@@ -94,6 +96,9 @@ export async function asegurarSemillasAutoridad(args: {
       tipo_recipiente: tipo,
       accion_recomendada: accion,
       confianza_ia: confianza,
+      nivel_riesgo,
+      nivel_confianza,
+      semaforo_matriz: desglose.semaforo_matriz,
       explicacion_ia: `Semilla de demo: ${tipo.replace(/_/g, " ")}.`,
       confirmaciones: i % 3,
       prioridad: desglose.prioridad,

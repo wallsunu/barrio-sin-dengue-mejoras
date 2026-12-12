@@ -7,8 +7,14 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
   },
   resolve: {
+    conditions: ["react-server"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
+    },
+  },
+  ssr: {
+    resolve: {
+      conditions: ["react-server"],
     },
   },
 });

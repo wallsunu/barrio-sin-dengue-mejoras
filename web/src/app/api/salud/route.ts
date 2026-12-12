@@ -1,10 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextResponse, connection } from "next/server";
 import { getConfig } from "@/server/config";
 import { getSupabase } from "@/lib/supabase";
 import { pingGemini } from "@/server/ia/gemini";
 import { ok } from "@/lib/api";
 
 export async function GET() {
+  // Con cacheComponents, un GET sin datos de runtime se prerenderiza en
+  // build. /api/salud debe reflejar el estado real en cada visita.
+  await connection();
+
   const cfg = getConfig();
   let supabaseOk = false;
 
@@ -36,7 +40,13 @@ export async function GET() {
     ok({
       app: "barrio-sin-dengue",
       supabase: { configurado: cfg.supabaseListo, responde: supabaseOk },
-      gemini: { configurado: cfg.geminiListo, responde: geminiOk },
+      gemini: {
+        configurado: cfg.geminiListo,
+        responde: geminiOk,
+        modelo_primario: cfg.GEMMA_MODEL || cfg.GEMINI_MODEL,
+        modelo_respaldo: cfg.GEMINI_MODEL,
+      },
+      persistencia: cfg.supabaseListo ? "supabase" : "memoria",
       fecha_corte_casos: cfg.NEXT_PUBLIC_FECHA_CORTE_CASOS,
     }),
   );

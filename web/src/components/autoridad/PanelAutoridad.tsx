@@ -13,6 +13,7 @@ import {
 import type { SemaforoNivel } from "@/lib/tipos";
 import { ETIQUETAS_RECIPIENTE, type TipoRecipienteId } from "@/lib/tipos";
 import { Semaforo } from "@/components/ui/Semaforo";
+import { EtiquetaTransparencia } from "@/components/ui/EtiquetaTransparencia";
 import { MapaAutoridadLazy } from "./MapaAutoridadLazy";
 
 type BusquedaItem = {
@@ -67,6 +68,7 @@ export function PanelAutoridad() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pedirJurisdiccion, setPedirJurisdiccion] = useState(false);
+  const [persistenciaMemoria, setPersistenciaMemoria] = useState(false);
 
   const semaforoFiltro = searchParams.get("semaforo") ?? "";
   const estadoFiltro = searchParams.get("estado") ?? "";
@@ -105,6 +107,16 @@ export function PanelAutoridad() {
   }, []);
 
   const ubigeoParam = searchParams.get("ubigeo");
+
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production") return;
+    fetch("/api/salud")
+      .then((r) => r.json())
+      .then((j: ApiRespuesta<{ persistencia: "supabase" | "memoria" }>) => {
+        if (j.ok) setPersistenciaMemoria(j.data.persistencia === "memoria");
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const guardada = leerJurisdiccion();
@@ -159,6 +171,11 @@ export function PanelAutoridad() {
 
   return (
     <div className="flex flex-1 flex-col bg-cal">
+      {persistenciaMemoria && (
+        <p className="bg-amarillo/20 px-4 py-2 text-center text-xs font-bold text-navy">
+          Modo demo sin base de datos: los reportes pueden desaparecer.
+        </p>
+      )}
       <div className="border-b border-navy/10 bg-blanco px-4 py-4">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
@@ -168,6 +185,7 @@ export function PanelAutoridad() {
                 ? `${data.jurisdiccion.distrito}, ${data.jurisdiccion.departamento}`
                 : "Elige la jurisdicción para priorizar focos"}
             </p>
+            <EtiquetaTransparencia className="mt-1" />
           </div>
           <div className="relative w-full max-w-md">
             <label className="sr-only" htmlFor="jur-buscar">

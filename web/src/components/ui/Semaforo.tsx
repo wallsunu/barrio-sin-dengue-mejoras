@@ -5,19 +5,19 @@ const CONFIG: Record<
   { palabra: string; color: string; texto: string; forma: "rombo" | "triangulo" | "circulo" }
 > = {
   alta: {
-    palabra: "Prioridad alta",
+    palabra: "Roja · prioridad alta",
     color: "#EB1710",
     texto: "#FFFFFF",
     forma: "rombo",
   },
   media: {
-    palabra: "Prioridad media",
+    palabra: "Ámbar · prioridad media",
     color: "#F6CB2F",
     texto: "#031C3E",
     forma: "triangulo",
   },
   baja: {
-    palabra: "Prioridad baja",
+    palabra: "Verde · prioridad baja",
     color: "#56A303",
     texto: "#FFFFFF",
     forma: "circulo",

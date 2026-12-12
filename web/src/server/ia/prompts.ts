@@ -4,7 +4,12 @@ import path from "path";
 
 let cacheAnalisis: string | null = null;
 
-/** Carga el prompt desde prompts/ sin reescribirlo en código. */
+/**
+ * Carga el prompt desde prompts/ sin reescribirlo en código.
+ * Se queda con todo desde "## Instrucción de sistema" (incluido el esquema
+ * JSON y los ejemplos): el modelo necesita ver los nombres de los campos y
+ * los valores permitidos, así que no se recorta el bloque ```json```.
+ */
 export function promptAnalisisFoto(): string {
   if (cacheAnalisis) return cacheAnalisis;
   const candidatos = [
@@ -16,16 +21,7 @@ export function promptAnalisisFoto(): string {
       const raw = readFileSync(/*turbopackIgnore: true*/ p, "utf8");
       const marcador = "## Instrucción de sistema";
       const idx = raw.indexOf(marcador);
-      if (idx === -1) {
-        cacheAnalisis = raw.trim();
-      } else {
-        const desde = raw.slice(idx + marcador.length);
-        const finEjemplos = desde.indexOf("\n---\n");
-        const cuerpo =
-          finEjemplos === -1 ? desde : desde.slice(0, finEjemplos);
-        // Quitar el bloque de esquema de ejemplo markdown si confunde; dejar instrucciones
-        cacheAnalisis = cuerpo.replace(/```json[\s\S]*?```/g, "").trim();
-      }
+      cacheAnalisis = (idx === -1 ? raw : raw.slice(idx + marcador.length)).trim();
       return cacheAnalisis;
     } catch {
       /* probar siguiente */

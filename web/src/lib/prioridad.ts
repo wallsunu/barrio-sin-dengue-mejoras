@@ -1,4 +1,4 @@
-import type { Analisis, SemaforoNivel } from "./tipos";
+import type { Analisis, NivelConfianzaId, NivelRiesgoId, SemaforoNivel } from "./tipos";
 
 export const PESOS = {
   ia: 0.5,
@@ -12,6 +12,55 @@ export const UMBRALES_SEMAFORO = {
   media: 0.35,
 } as const;
 
+/** Pesos del riesgo entomológico (B1), usados por `factorIa`. */
+export const PESO_RIESGO: Record<NivelRiesgoId, number> = {
+  alto: 1,
+  medio: 0.6,
+  bajo: 0.3,
+};
+
+/** Pesos de la certeza visual de la IA (B1), separados del riesgo. */
+export const PESO_CONFIANZA: Record<NivelConfianzaId, number> = {
+  alta: 1,
+  media: 0.7,
+  baja: 0.4,
+};
+
+/**
+ * Matriz de semáforo (B1): el riesgo entomológico y la confianza visual se
+ * combinan en una tabla fija, documentada y testeada, en vez de un solo
+ * número de confianza. Baja confianza nunca sube a "roja" por sí sola, y
+ * nunca se vuelve "verde": en el peor caso queda en "ámbar" (ver tests).
+ */
+export const MATRIZ_SEMAFORO: Record<NivelRiesgoId, Record<NivelConfianzaId, SemaforoNivel>> = {
+  alto: { alta: "alta", media: "alta", baja: "media" },
+  medio: { alta: "media", media: "media", baja: "media" },
+  bajo: { alta: "baja", media: "baja", baja: "media" },
+};
+
+export function semaforoMatriz(
+  riesgo: NivelRiesgoId,
+  confianza: NivelConfianzaId,
+): SemaforoNivel {
+  return MATRIZ_SEMAFORO[riesgo][confianza];
+}
+
+const ORDEN_SEMAFORO: SemaforoNivel[] = ["baja", "media", "alta"];
+
+/**
+ * Combina el semáforo de la matriz (riesgo × confianza) con el de la
+ * prioridad numérica (vecinos, incidencia, recencia). La prioridad numérica
+ * solo puede **subir** el semáforo, nunca bajarlo (B1).
+ */
+export function combinarSemaforos(
+  matriz: SemaforoNivel,
+  numerico: SemaforoNivel,
+): SemaforoNivel {
+  return ORDEN_SEMAFORO.indexOf(numerico) > ORDEN_SEMAFORO.indexOf(matriz)
+    ? numerico
+    : matriz;
+}
+
 export type DesglosePrioridad = {
   ia: number;
   vecinos: number;
@@ -20,17 +69,19 @@ export type DesglosePrioridad = {
   bonus_larvas: number;
   pesos: typeof PESOS;
   prioridad: number;
+  semaforo_matriz: SemaforoNivel;
   semaforo: SemaforoNivel;
 };
 
-export function factorIa(analisis: Pick<Analisis, "confianza_ia" | "agua_visible">): number {
-  const agua =
-    analisis.agua_visible === "si"
-      ? 1
-      : analisis.agua_visible === "no_se_puede_determinar"
-        ? 0.7
-        : 0.4;
-  return analisis.confianza_ia * agua;
+/**
+ * Factor de riesgo de la IA para la prioridad (B1): usa el riesgo
+ * entomológico y la certeza visual, no solo un número de confianza suelto.
+ */
+export function factorIa(
+  analisis: Pick<Analisis, "nivel_riesgo" | "nivel_confianza">,
+): number {
+  if (!analisis.nivel_riesgo) return 0;
+  return PESO_RIESGO[analisis.nivel_riesgo] * PESO_CONFIANZA[analisis.nivel_confianza];
 }
 
 export function factorVecinos(confirmaciones: number): number {
@@ -53,7 +104,7 @@ export function semaforoDePrioridad(prioridad: number): SemaforoNivel {
 }
 
 export function calcularPrioridad(args: {
-  analisis: Pick<Analisis, "confianza_ia" | "agua_visible" | "larvas_visibles">;
+  analisis: Pick<Analisis, "nivel_riesgo" | "nivel_confianza" | "posible_organismo_visible">;
   confirmaciones: number;
   incidenciaX100mil: number | null | undefined;
   diasDesdeUltimoReporte: number;
@@ -62,7 +113,8 @@ export function calcularPrioridad(args: {
   const vecinos = factorVecinos(args.confirmaciones);
   const incidencia = factorIncidencia(args.incidenciaX100mil);
   const recencia = factorRecencia(args.diasDesdeUltimoReporte);
-  const bonus_larvas = args.analisis.larvas_visibles === "si" ? 0.1 : 0;
+  const bonus_larvas =
+    args.analisis.posible_organismo_visible === "posibles_larvas_o_pupas" ? 0.1 : 0;
 
   let prioridad =
     PESOS.ia * ia +
@@ -73,6 +125,11 @@ export function calcularPrioridad(args: {
 
   prioridad = Math.min(1, Math.max(0, prioridad));
 
+  const semaforo_matriz = args.analisis.nivel_riesgo
+    ? semaforoMatriz(args.analisis.nivel_riesgo, args.analisis.nivel_confianza)
+    : "media";
+  const semaforo = combinarSemaforos(semaforo_matriz, semaforoDePrioridad(prioridad));
+
   return {
     ia,
     vecinos,
@@ -81,6 +138,7 @@ export function calcularPrioridad(args: {
     bonus_larvas,
     pesos: PESOS,
     prioridad,
-    semaforo: semaforoDePrioridad(prioridad),
+    semaforo_matriz,
+    semaforo,
   };
 }

@@ -12,14 +12,28 @@ import {
   guardarDistrito,
   leerDistritoGuardado,
 } from "@/lib/ubicacion-local";
-import type { Analisis, TipoEspacio } from "@/lib/tipos";
+import type { Analisis, TipoEspacio, TipoRecipienteId } from "@/lib/tipos";
+import { ETIQUETAS_RECIPIENTE, RIESGO_BASE_POR_TIPO } from "@/lib/tipos";
 
 type Paso =
   | "foto"
   | "ubicacion"
+  | "cercanos"
   | "espacio"
   | "analizando"
-  | "resultado";
+  | "resultado"
+  | "manual";
+
+type FocoCercano = {
+  id: string;
+  lat: number;
+  lng: number;
+  tipo_recipiente: string;
+  semaforo: string;
+  confirmaciones: number;
+  creado_en: string;
+  distancia_metros: number;
+};
 
 type DataAnalizar = {
   analisis: Analisis;
@@ -27,6 +41,8 @@ type DataAnalizar = {
   cache: boolean;
   modelo: string | null;
   respaldo: boolean;
+  analisis_disponible: boolean;
+  analisis_token: string | null;
 };
 
 type BusquedaItem = {
@@ -37,6 +53,16 @@ type BusquedaItem = {
   centro: { lat: number; lng: number } | null;
 };
 
+function antiguedadTexto(creadoEn: string): string {
+  const horas = Math.max(
+    0,
+    (Date.now() - new Date(creadoEn).getTime()) / 3_600_000,
+  );
+  if (horas < 1) return "hace menos de una hora";
+  if (horas < 24) return `hace ${Math.round(horas)} h`;
+  return `hace ${Math.round(horas / 24)} días`;
+}
+
 export function FlujoReportar() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [paso, setPaso] = useState<Paso>("foto");
@@ -44,7 +70,9 @@ export function FlujoReportar() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [analisis, setAnalisis] = useState<Analisis | null>(null);
   const [fotoHash, setFotoHash] = useState<string | null>(null);
+  const [analisisToken, setAnalisisToken] = useState<string | null>(null);
   const [respaldo, setRespaldo] = useState(false);
+  const [analisisDisponible, setAnalisisDisponible] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [capture, setCapture] = useState<"environment" | undefined>(
     "environment",
@@ -57,6 +85,12 @@ export function FlujoReportar() {
   const [sugerencias, setSugerencias] = useState<BusquedaItem[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [mensajeFinal, setMensajeFinal] = useState<string | null>(null);
+  const [cercanos, setCercanos] = useState<FocoCercano[]>([]);
+  const [buscandoCercanos, setBuscandoCercanos] = useState(false);
+  const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
+  const [fotoExtraPorFoco, setFotoExtraPorFoco] = useState<
+    Record<string, Blob | null>
+  >({});
 
   useEffect(() => {
     const g = leerDistritoGuardado();
@@ -110,6 +144,51 @@ export function FlujoReportar() {
     }
   }
 
+  async function continuarDesdeUbicacion() {
+    setBuscandoCercanos(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/focos/cercanos?lat=${lat}&lng=${lng}`);
+      const json = (await res.json()) as ApiRespuesta<FocoCercano[]>;
+      if (json.ok && json.data.length > 0) {
+        setCercanos(json.data);
+        setPaso("cercanos");
+        return;
+      }
+    } catch {
+      // Si falla la búsqueda de cercanos, seguimos con el flujo normal.
+    } finally {
+      setBuscandoCercanos(false);
+    }
+    setPaso("espacio");
+  }
+
+  async function confirmarSigueAhi(focoId: string) {
+    setConfirmandoId(focoId);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("dispositivo_id", obtenerDispositivoId());
+      const foto = fotoExtraPorFoco[focoId];
+      if (foto) form.append("foto", foto, "confirmacion.jpg");
+      const res = await fetch(`/api/focos/${focoId}/sigue-ahi`, {
+        method: "POST",
+        body: form,
+      });
+      const json = (await res.json()) as ApiRespuesta<unknown>;
+      if (!json.ok) {
+        setError(json.error.mensaje);
+        return;
+      }
+      setMensajeFinal("Gracias por confirmar. Sumamos tu +1 a ese foco.");
+      setCercanos([]);
+    } catch {
+      setError("No pudimos registrar tu confirmación. Inténtalo de nuevo.");
+    } finally {
+      setConfirmandoId(null);
+    }
+  }
+
   async function analizarYContinuar() {
     if (!fotoBlob || !espacio) return;
     if (espacio === "casa" && !opcionCasa) {
@@ -122,6 +201,7 @@ export function FlujoReportar() {
       const form = new FormData();
       form.append("foto", fotoBlob, "criadero.jpg");
       form.append("espacio", espacio);
+      form.append("dispositivo_id", obtenerDispositivoId());
       const res = await fetch("/api/analizar", { method: "POST", body: form });
       const json = (await res.json()) as ApiRespuesta<DataAnalizar>;
       if (!json.ok) {
@@ -131,10 +211,12 @@ export function FlujoReportar() {
       }
       setAnalisis(json.data.analisis);
       setFotoHash(json.data.foto_hash);
+      setAnalisisToken(json.data.analisis_token);
       setRespaldo(json.data.respaldo);
+      setAnalisisDisponible(json.data.analisis_disponible);
       setPaso("resultado");
 
-      if (!json.data.analisis.es_valida) return;
+      if (!json.data.analisis_disponible || !json.data.analisis.es_valida) return;
 
       if (espacio === "casa" && opcionCasa === "A") {
         setMensajeFinal(
@@ -165,6 +247,7 @@ export function FlujoReportar() {
       form.append("espacio", espacio);
       form.append("analisis", JSON.stringify(analisis));
       if (fotoHash) form.append("foto_hash", fotoHash);
+      if (analisisToken) form.append("analisis_token", analisisToken);
       if (espacio === "casa" && opcionCasa) {
         form.append(
           "consentimiento",
@@ -226,16 +309,46 @@ export function FlujoReportar() {
     }
   }
 
+  function confirmarTipoManual(tipo: TipoRecipienteId) {
+    setAnalisis({
+      es_valida: true,
+      motivo_rechazo: null,
+      estado_recipiente: "no_se_puede_determinar",
+      agua_visible: "no_se_puede_determinar",
+      senales_visuales: [],
+      posible_organismo_visible: "no_se_puede_determinar",
+      tiene_tapa: "no_se_puede_determinar",
+      tipo_recipiente: tipo,
+      // Sin verificación de IA: confianza siempre baja, nunca se muestra como verificado.
+      nivel_confianza: "baja",
+      nivel_riesgo: RIESGO_BASE_POR_TIPO[tipo],
+      recomendacion_inmediata: "Revisa la acción del Minsa para este tipo de recipiente.",
+      accion_recomendada: "reportar_a_autoridad",
+      explicacion:
+        "Elegiste el tipo de recipiente a mano, sin verificación de la IA. Revisa la acción del Minsa para este tipo.",
+      confianza_ia: 0,
+      origen_analisis: "manual",
+    });
+    setAnalisisDisponible(true);
+    setRespaldo(false);
+    setAnalisisToken(null);
+    setPaso("resultado");
+  }
+
   function reiniciar() {
     setPaso("foto");
     setAnalisis(null);
     setFotoBlob(null);
     setFotoHash(null);
+    setAnalisisToken(null);
     setRespaldo(false);
+    setAnalisisDisponible(true);
     setError(null);
     setEspacio(null);
     setOpcionCasa(null);
     setMensajeFinal(null);
+    setCercanos([]);
+    setFotoExtraPorFoco({});
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
     if (inputRef.current) inputRef.current.value = "";
@@ -244,9 +357,11 @@ export function FlujoReportar() {
   const etiquetaPaso: Record<Paso, string> = {
     foto: "Paso 1 de 4 · Foto",
     ubicacion: "Paso 2 de 4 · Ubicación",
+    cercanos: "Paso 2 de 4 · ¿Ya existe este foco?",
     espacio: "Paso 3 de 4 · ¿Dónde está?",
     analizando: "Paso 4 de 4 · Resultado",
     resultado: "Paso 4 de 4 · Resultado",
+    manual: "Paso 4 de 4 · Elegir a mano",
   };
 
   return (
@@ -369,11 +484,90 @@ export function FlujoReportar() {
           </div>
           <button
             type="button"
-            onClick={() => setPaso("espacio")}
-            className="mt-6 flex min-h-14 w-full items-center justify-center rounded-full bg-rojo font-titulo text-lg text-blanco shadow-sticker focus-visible:ring-4 focus-visible:ring-azul/40"
+            disabled={buscandoCercanos}
+            onClick={() => void continuarDesdeUbicacion()}
+            className="mt-6 flex min-h-14 w-full items-center justify-center rounded-full bg-rojo font-titulo text-lg text-blanco shadow-sticker focus-visible:ring-4 focus-visible:ring-azul/40 disabled:opacity-60"
           >
-            Continuar
+            {buscandoCercanos ? "Buscando focos cercanos…" : "Continuar"}
           </button>
+        </>
+      )}
+
+      {paso === "cercanos" && (
+        <>
+          {mensajeFinal ? (
+            <div className="mt-10 flex flex-1 flex-col items-center justify-center text-center">
+              <p className="font-titulo text-xl text-navy">{mensajeFinal}</p>
+              <button
+                type="button"
+                onClick={reiniciar}
+                className="mt-6 flex min-h-14 w-full items-center justify-center rounded-full border border-navy/15 bg-blanco font-bold text-azul focus-visible:ring-4 focus-visible:ring-azul/40"
+              >
+                Listo
+              </button>
+            </div>
+          ) : (
+            <>
+              <p className="mt-2 text-[15px] text-navy/80">
+                Ya hay reportes de posibles criaderos cerca de ese punto. ¿Es
+                el mismo?
+              </p>
+              <ul className="mt-4 flex flex-col gap-3">
+                {cercanos.map((f) => (
+                  <li
+                    key={f.id}
+                    className="rounded-2xl border border-navy/15 bg-blanco p-4"
+                  >
+                    <p className="font-bold text-navy">
+                      {ETIQUETAS_RECIPIENTE[f.tipo_recipiente as TipoRecipienteId] ??
+                        f.tipo_recipiente}
+                    </p>
+                    <p className="mt-1 text-sm text-navy/70">
+                      A {f.distancia_metros} m · reportado{" "}
+                      {antiguedadTexto(f.creado_en)} · {f.confirmaciones}{" "}
+                      {f.confirmaciones === 1 ? "confirmación" : "confirmaciones"}
+                    </p>
+                    <label className="mt-3 flex min-h-10 cursor-pointer items-center gap-2 text-sm font-bold text-azul">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const archivo = e.target.files?.[0];
+                          if (archivo) {
+                            void comprimirImagen(archivo).then((blob) =>
+                              setFotoExtraPorFoco((prev) => ({
+                                ...prev,
+                                [f.id]: blob,
+                              })),
+                            );
+                          }
+                        }}
+                      />
+                      {fotoExtraPorFoco[f.id]
+                        ? "Foto adicional lista"
+                        : "Agregar foto adicional (opcional)"}
+                    </label>
+                    <button
+                      type="button"
+                      disabled={confirmandoId === f.id}
+                      onClick={() => void confirmarSigueAhi(f.id)}
+                      className="mt-3 flex min-h-12 w-full items-center justify-center rounded-full bg-rojo font-titulo text-blanco shadow-sticker disabled:opacity-60"
+                    >
+                      Confirmar que sigue aquí (+1)
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={() => setPaso("espacio")}
+                className="mt-6 flex min-h-14 w-full items-center justify-center rounded-full border border-navy/15 bg-blanco font-bold text-azul focus-visible:ring-4 focus-visible:ring-azul/40"
+              >
+                Es otro foco, continuar
+              </button>
+            </>
+          )}
         </>
       )}
 
@@ -482,6 +676,7 @@ export function FlujoReportar() {
             analisis={analisis}
             previewUrl={previewUrl}
             respaldo={respaldo}
+            analisisDisponible={analisisDisponible}
             mensajeFinal={mensajeFinal}
             soloRecomendacion={espacio === "casa" && opcionCasa === "A"}
             enviando={enviando}
@@ -491,7 +686,38 @@ export function FlujoReportar() {
                 : () => void enviarReporte()
             }
             onOtraFoto={reiniciar}
+            onReintentar={() => void analizarYContinuar()}
+            onElegirManual={() => setPaso("manual")}
           />
+        </div>
+      )}
+
+      {paso === "manual" && previewUrl && (
+        <div className="mt-4 flex flex-col gap-4">
+          <p className="text-[15px] text-navy/80">
+            Elige el tipo de recipiente que ves en la foto. No tendrá verificación
+            de la IA.
+          </p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={previewUrl}
+            alt="Foto del posible criadero reportado"
+            width={640}
+            height={480}
+            className="max-h-64 w-full rounded-2xl object-cover"
+          />
+          <div className="flex flex-col gap-2">
+            {Object.entries(ETIQUETAS_RECIPIENTE).map(([valor, etiqueta]) => (
+              <button
+                key={valor}
+                type="button"
+                onClick={() => confirmarTipoManual(valor as TipoRecipienteId)}
+                className="flex min-h-12 w-full items-center rounded-2xl border border-navy/15 bg-blanco px-4 text-left font-bold text-navy focus-visible:ring-4 focus-visible:ring-azul/40"
+              >
+                {etiqueta}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>

@@ -126,10 +126,15 @@ export async function crearReporte(args: {
       incidenciaX100mil: casos?.incidencia_x100mil,
       diasDesdeUltimoReporte: 0,
     });
+    // Un reporte manual siempre tiene nivel_confianza="baja" (B1), así que la
+    // matriz de semáforo nunca lo deja en "baja" (verde): queda en ámbar o más.
     foco = await actualizarFoco(dup.id, {
       confirmaciones,
       prioridad: desglose.prioridad,
       semaforo: desglose.semaforo,
+      semaforo_matriz: desglose.semaforo_matriz,
+      nivel_riesgo: args.analisis.nivel_riesgo,
+      nivel_confianza: args.analisis.nivel_confianza,
       desglose_prioridad: desglose,
       confianza_ia: args.analisis.confianza_ia,
       explicacion_ia: args.analisis.explicacion,
@@ -163,6 +168,9 @@ export async function crearReporte(args: {
       confirmaciones: 0,
       prioridad: desglose.prioridad,
       semaforo: desglose.semaforo,
+      semaforo_matriz: desglose.semaforo_matriz,
+      nivel_riesgo: args.analisis.nivel_riesgo,
+      nivel_confianza: args.analisis.nivel_confianza,
       desglose_prioridad: desglose,
       estado: "pendiente",
       foto_despues_path: null,
