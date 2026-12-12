@@ -153,7 +153,7 @@ export function distanciaKm(
   return distanciaRuta(inicio, orden) / 1000;
 }
 
-/** A 4 km/h a pie + 12 minutos de trabajo por foco (CURSOR_BUILD.md §10). */
+/** A 4 km/h a pie + 12 minutos de trabajo por foco. */
 export function tiempoEstimadoMin(distanciaKmValor: number, nFocos: number): number {
   const minutosCaminando = (distanciaKmValor / 4) * 60;
   return Math.round(minutosCaminando + nFocos * 12);
