@@ -3,6 +3,10 @@ import { z } from "zod";
 import { fail, ok } from "@/lib/api";
 import { analizarFoto } from "@/server/servicios/analizarFoto";
 
+// El análisis tiene un presupuesto interno de ~25 s (ver analizar-con-modelo.ts);
+// se deja margen para la subida de la foto y el resto de la petición.
+export const maxDuration = 30;
+
 const Espacio = z.enum(["publico", "casa"]);
 
 export async function POST(req: Request) {

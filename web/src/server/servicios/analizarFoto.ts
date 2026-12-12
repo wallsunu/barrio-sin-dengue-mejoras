@@ -82,8 +82,6 @@ export async function analizarFoto(args: {
   }
 
   try {
-    const controlador = AbortSignal.timeout(20_000);
-    void controlador;
     const { analisis, modelo, desde_respaldo } = await analizarConReintentos({
       imagenBase64: args.buffer.toString("base64"),
       mime: args.mime,

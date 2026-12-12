@@ -114,6 +114,7 @@ async function llamarModelo(
   imagenBase64: string,
   mime: string,
   espacio: "publico" | "casa",
+  abortSignal: AbortSignal,
 ): Promise<ResultadoLlamada> {
   const ai = getGeminiClient();
   if (!ai) throw new Error("GEMINI_API_KEY no configurada");
@@ -132,7 +133,7 @@ async function llamarModelo(
         contents: [
           { role: "user", parts: [{ text: textoContexto }, imagen] },
         ],
-        config: { systemInstruction: prompt, temperature: 0.2 },
+        config: { systemInstruction: prompt, temperature: 0.2, abortSignal },
       });
       const texto = res.text;
       if (!texto) throw new Error("El modelo no devolvió texto");
@@ -149,7 +150,7 @@ async function llamarModelo(
             parts: [{ text: `${prompt}\n\n${textoContexto}` }, imagen],
           },
         ],
-        config: { temperature: 0.2 },
+        config: { temperature: 0.2, abortSignal },
       });
       const texto = res.text;
       if (!texto) throw new Error("El modelo no devolvió texto");
@@ -165,6 +166,7 @@ async function llamarModelo(
       responseMimeType: "application/json",
       responseSchema: ESQUEMA_ANALISIS,
       temperature: 0.2,
+      abortSignal,
     },
   });
   const texto = res.text;
@@ -172,10 +174,13 @@ async function llamarModelo(
   return { texto, variante: "system" };
 }
 
+const PRESUPUESTO_TOTAL_MS = 25_000;
+
 export async function analizarConReintentos(args: {
   imagenBase64: string;
   mime: string;
   espacio: "publico" | "casa";
+  presupuestoMs?: number;
 }): Promise<{ analisis: Analisis; modelo: string; desde_respaldo: boolean }> {
   const cfg = getConfig();
   const primario = cfg.GEMMA_MODEL || cfg.GEMINI_MODEL;
@@ -189,16 +194,33 @@ export async function analizarConReintentos(args: {
     intentos.push({ modelo: respaldo, respaldo: true });
   }
 
+  const limite = Date.now() + (args.presupuestoMs ?? PRESUPUESTO_TOTAL_MS);
   let ultimoError: unknown;
   let numeroIntento = 0;
   for (const intento of intentos) {
     numeroIntento += 1;
+    const restanteMs = limite - Date.now();
+    if (restanteMs <= 0) {
+      ultimoError = new Error("Se agotó el tiempo límite para analizar la foto");
+      console.info(
+        JSON.stringify({
+          evento: "intento_modelo",
+          modelo: intento.modelo,
+          intento: numeroIntento,
+          ok: false,
+          respaldo: intento.respaldo,
+          motivo_fallo: "tiempo_agotado",
+        }),
+      );
+      break;
+    }
     try {
       const { texto, variante } = await llamarModelo(
         intento.modelo,
         args.imagenBase64,
         args.mime,
         args.espacio,
+        AbortSignal.timeout(restanteMs),
       );
       const json = parsearJsonModelo(texto);
       const parsed = AnalisisSchema.safeParse(json);
