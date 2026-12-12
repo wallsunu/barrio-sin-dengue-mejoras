@@ -48,6 +48,7 @@ export type ConfirmacionRow = {
   id: string;
   foco_id: string;
   dispositivo_id: string;
+  foto_path: string | null;
   creado_en: string;
 };
 

@@ -7,11 +7,15 @@ import {
   actualizarFoco,
   insertarConfirmacion,
   obtenerFoco,
+  subirFotoConfirmacion,
 } from "@/server/repositorios/focos";
 
 export async function confirmarSigueAhi(args: {
   foco_id: string;
   dispositivo_id: string;
+  // D1: foto adicional opcional, con las mismas reglas de privacidad que
+  // un reporte nuevo (solo focos públicos llegan hasta aquí).
+  foto?: Buffer | null;
 }) {
   const foco = await obtenerFoco(args.foco_id);
   if (!foco) {
@@ -21,10 +25,21 @@ export async function confirmarSigueAhi(args: {
     });
   }
 
+  const confirmacion_id = randomUUID();
+  let foto_path: string | null = null;
+  if (args.foto && args.foto.byteLength > 0) {
+    foto_path = await subirFotoConfirmacion(
+      foco.id,
+      confirmacion_id,
+      args.foto,
+    );
+  }
+
   const res = await insertarConfirmacion({
-    id: randomUUID(),
+    id: confirmacion_id,
     foco_id: args.foco_id,
     dispositivo_id: args.dispositivo_id,
+    foto_path,
   });
   if (res === "duplicado") {
     throw Object.assign(
