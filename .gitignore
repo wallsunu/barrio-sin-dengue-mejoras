@@ -5,3 +5,5 @@ node_modules/
 web/.env.local
 data/raw/*.xlsx
 .DS_Store
+.vercel
+.env*
