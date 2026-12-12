@@ -4,12 +4,12 @@ import { z } from "zod";
 
 const EnvSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
-  GEMMA_MODEL: z.string().optional(),
-  // TODO(verificar con GEMINI_API_KEY real): no se pudo confirmar con
-  // ai.models.list() en este entorno (no hay clave disponible). Se usa
-  // gemini-2.5-flash-lite como valor conservador; confirmar que sigue
-  // vigente antes de desplegar a producción.
-  GEMINI_MODEL: z.string().default("gemini-2.5-flash-lite"),
+  // Verificado con ai.models.list() + generateContent() usando una clave
+  // real (12/12/2026): "gemma-4-26b-a4b-it" existe y responde.
+  GEMMA_MODEL: z.string().default("gemma-4-26b-a4b-it"),
+  // Verificado con ai.models.list() + generateContent() usando una clave
+  // real (12/12/2026): "gemini-3.5-flash-lite" existe y responde.
+  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
   SUPABASE_URL: z
     .string()
     .optional()
