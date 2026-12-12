@@ -4,7 +4,11 @@ import { z } from "zod";
 const EnvSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   GEMMA_MODEL: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
+  // TODO(verificar con GEMINI_API_KEY real): no se pudo confirmar con
+  // ai.models.list() en este entorno (no hay clave disponible). Se usa
+  // gemini-2.5-flash-lite como valor conservador; confirmar que sigue
+  // vigente antes de desplegar a producción.
+  GEMINI_MODEL: z.string().default("gemini-2.5-flash-lite"),
   SUPABASE_URL: z
     .string()
     .optional()
