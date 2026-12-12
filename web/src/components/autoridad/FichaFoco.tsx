@@ -9,6 +9,7 @@ import type { Analisis, AccionRecomendadaId, SemaforoNivel } from "@/lib/tipos";
 import { ETIQUETAS_RECIPIENTE, type TipoRecipienteId } from "@/lib/tipos";
 import type { DesglosePrioridad as Desglose } from "@/lib/prioridad";
 import { Semaforo } from "@/components/ui/Semaforo";
+import { EtiquetaTransparencia } from "@/components/ui/EtiquetaTransparencia";
 import { DesglosePrioridad } from "./DesglosePrioridad";
 import { PictogramaRecipiente } from "@/components/pictogramas";
 
@@ -180,6 +181,7 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
           <div className="mt-2">
             <Semaforo nivel={foco.semaforo} />
           </div>
+          <EtiquetaTransparencia className="mt-2" />
         </div>
       </div>
 

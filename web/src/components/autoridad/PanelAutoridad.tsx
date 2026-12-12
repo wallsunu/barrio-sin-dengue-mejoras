@@ -13,6 +13,7 @@ import {
 import type { SemaforoNivel } from "@/lib/tipos";
 import { ETIQUETAS_RECIPIENTE, type TipoRecipienteId } from "@/lib/tipos";
 import { Semaforo } from "@/components/ui/Semaforo";
+import { EtiquetaTransparencia } from "@/components/ui/EtiquetaTransparencia";
 import { MapaAutoridadLazy } from "./MapaAutoridadLazy";
 
 type BusquedaItem = {
@@ -184,6 +185,7 @@ export function PanelAutoridad() {
                 ? `${data.jurisdiccion.distrito}, ${data.jurisdiccion.departamento}`
                 : "Elige la jurisdicción para priorizar focos"}
             </p>
+            <EtiquetaTransparencia className="mt-1" />
           </div>
           <div className="relative w-full max-w-md">
             <label className="sr-only" htmlFor="jur-buscar">
