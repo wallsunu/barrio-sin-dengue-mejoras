@@ -71,8 +71,11 @@ export async function listarFocosVisiblesBbox(args: {
   );
 }
 
+// Panel de Autoridad v2 (C0): en_revision también es activo, mismo motivo
+// que en lib/agrupacion.ts.
 const ACTIVOS: ReadonlyArray<FocoRow["estado"]> = [
   "pendiente",
+  "en_revision",
   "en_intervencion",
 ];
 

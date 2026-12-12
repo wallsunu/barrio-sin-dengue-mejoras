@@ -53,6 +53,11 @@ function FlyTo({ center, zoom }: { center: [number, number]; zoom: number }) {
   return null;
 }
 
+/** Refresca el bbox actual cada ~20 s, pausado si la pestaña no está
+ * visible, para que el Modo Ciudadano refleje los cambios de estado que
+ * haga la autoridad (Panel de Autoridad v2, punto 7). */
+const INTERVALO_REFRESCO_MS = 20000;
+
 function BboxWatcher({ onBbox }: { onBbox: (bbox: string) => void }) {
   const map = useMapEvents({
     moveend: () => {
@@ -65,6 +70,14 @@ function BboxWatcher({ onBbox }: { onBbox: (bbox: string) => void }) {
   useEffect(() => {
     const b = map.getBounds();
     onBbox(`${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`);
+  }, [map, onBbox]);
+  useEffect(() => {
+    const intervalo = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const b = map.getBounds();
+      onBbox(`${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`);
+    }, INTERVALO_REFRESCO_MS);
+    return () => clearInterval(intervalo);
   }, [map, onBbox]);
   return null;
 }

@@ -12,7 +12,6 @@ import {
 } from "@/lib/jurisdiccion-local";
 import type { SemaforoNivel } from "@/lib/tipos";
 import { ETIQUETAS_RECIPIENTE, type TipoRecipienteId } from "@/lib/tipos";
-import { Semaforo } from "@/components/ui/Semaforo";
 import { EtiquetaTransparencia } from "@/components/ui/EtiquetaTransparencia";
 import { MapaAutoridadLazy } from "./MapaAutoridadLazy";
 
@@ -31,6 +30,8 @@ type FocoLista = {
   tipo_recipiente: string;
   semaforo: SemaforoNivel;
   prioridad: number;
+  prioridad_etiqueta: SemaforoNivel;
+  score_certeza: number;
   estado: string;
   confirmaciones: number;
   espacio: string;
@@ -44,11 +45,13 @@ type Payload = {
     departamento: string;
     provincia: string;
     distrito: string;
+    diris: string | null;
   };
   kpi: {
-    pendientes: number;
+    prioridad_alta_pendientes: number;
     en_intervencion: number;
-    resueltos_semana: number;
+    resueltos_derivados: number;
+    ruido_filtrado_ia: number;
   };
   casos: {
     casos: number;
@@ -58,6 +61,15 @@ type Payload = {
   };
   focos: FocoLista[];
 };
+
+const ETIQUETA_PRIORIDAD: Record<SemaforoNivel, string> = {
+  alta: "Alta",
+  media: "Media",
+  baja: "Baja",
+};
+
+/** Polling casi en tiempo real (punto 6): cada 5-8 s, pausado si la pestaña no está visible. */
+const INTERVALO_POLLING_MS = 7000;
 
 export function PanelAutoridad() {
   const router = useRouter();
@@ -133,6 +145,16 @@ export function PanelAutoridad() {
     void cargar(ubigeo);
   }, [ubigeoParam, cargar, router]);
 
+  // Punto 6: actualización casi en tiempo real por polling, pausada si la
+  // pestaña no está visible.
+  useEffect(() => {
+    if (!ubigeoParam) return;
+    const intervalo = setInterval(() => {
+      if (document.visibilityState === "visible") void cargar(ubigeoParam);
+    }, INTERVALO_POLLING_MS);
+    return () => clearInterval(intervalo);
+  }, [ubigeoParam, cargar]);
+
   useEffect(() => {
     if (q.trim().length < 2) {
       setSugerencias([]);
@@ -157,7 +179,7 @@ export function PanelAutoridad() {
   const focosFiltrados = useMemo(() => {
     if (!data) return [];
     return data.focos.filter((f) => {
-      if (semaforoFiltro && f.semaforo !== semaforoFiltro) return false;
+      if (semaforoFiltro && f.prioridad_etiqueta !== semaforoFiltro) return false;
       if (estadoFiltro && f.estado !== estadoFiltro) return false;
       if (tipoFiltro && f.tipo_recipiente !== tipoFiltro) return false;
       return true;
@@ -176,13 +198,20 @@ export function PanelAutoridad() {
           Modo demo sin base de datos: los reportes pueden desaparecer.
         </p>
       )}
+      <p className="bg-navy px-4 py-2 text-center text-xs font-bold text-blanco">
+        Triaje asistido por IA (Ley N.° 31814) — La validación y acción
+        operativa corresponden a la autoridad.
+      </p>
       <div className="border-b border-navy/10 bg-blanco px-4 py-4">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 className="font-titulo text-2xl text-navy">Modo Autoridad</h1>
             <p className="text-sm text-navy/70">
               {data
-                ? `${data.jurisdiccion.distrito}, ${data.jurisdiccion.departamento}`
+                ? data.jurisdiccion.ubigeo === "todos"
+                  ? "Todos los distritos"
+                  : `${data.jurisdiccion.distrito}, ${data.jurisdiccion.departamento}` +
+                    (data.jurisdiccion.diris ? ` · ${data.jurisdiccion.diris}` : "")
                 : "Elige la jurisdicción para priorizar focos"}
             </p>
             <EtiquetaTransparencia className="mt-1" />
@@ -201,6 +230,17 @@ export function PanelAutoridad() {
                 className="min-h-11 flex-1 bg-transparent text-sm outline-none"
               />
             </div>
+            <button
+              type="button"
+              className="mt-2 text-xs font-bold text-azul underline-offset-2 hover:underline"
+              onClick={() => {
+                setQ("");
+                setSugerencias([]);
+                router.replace("/autoridad?ubigeo=todos");
+              }}
+            >
+              Ver todos los distritos
+            </button>
             {sugerencias.length > 0 && (
               <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-2xl border border-navy/10 bg-blanco py-1">
                 {sugerencias.map((s) => (
@@ -253,13 +293,13 @@ export function PanelAutoridad() {
           <aside className="space-y-4 rounded-2xl border border-navy/10 bg-blanco p-4">
             <p className="font-titulo text-lg text-navy">Filtros</p>
             <label className="block text-sm">
-              <span className="font-bold text-navy">Semáforo</span>
+              <span className="font-bold text-navy">Prioridad</span>
               <select
                 className="mt-1 min-h-11 w-full rounded-lg border border-navy/15 bg-blanco px-2"
                 value={semaforoFiltro}
                 onChange={(e) => setFiltro("semaforo", e.target.value)}
               >
-                <option value="">Todos</option>
+                <option value="">Todas</option>
                 <option value="alta">Alta</option>
                 <option value="media">Media</option>
                 <option value="baja">Baja</option>
@@ -274,8 +314,10 @@ export function PanelAutoridad() {
               >
                 <option value="">Todos</option>
                 <option value="pendiente">Pendiente</option>
+                <option value="en_revision">En revisión</option>
                 <option value="en_intervencion">En intervención</option>
                 <option value="resuelto">Resuelto</option>
+                <option value="derivado">Derivado / No procede</option>
                 <option value="descartado">Descartado</option>
               </select>
             </label>
@@ -294,12 +336,14 @@ export function PanelAutoridad() {
                 ))}
               </select>
             </label>
-            <Link
-              href={`/autoridad/brigadas?ubigeo=${data.jurisdiccion.ubigeo}`}
-              className="flex min-h-14 items-center justify-center rounded-full bg-azul font-titulo text-base text-blanco shadow-sticker focus-visible:ring-4 focus-visible:ring-azul/40"
-            >
-              Planificar brigadas
-            </Link>
+            {data.jurisdiccion.ubigeo !== "todos" && (
+              <Link
+                href={`/autoridad/brigadas?ubigeo=${data.jurisdiccion.ubigeo}`}
+                className="flex min-h-14 items-center justify-center rounded-full bg-azul font-titulo text-base text-blanco shadow-sticker focus-visible:ring-4 focus-visible:ring-azul/40"
+              >
+                Planificar brigadas
+              </Link>
+            )}
             <p className="text-xs text-navy/60">
               Se muestran todos los niveles de prioridad, incluida la baja.
             </p>
@@ -308,24 +352,34 @@ export function PanelAutoridad() {
           {/* Lista + KPI */}
           <section className="flex min-h-0 flex-col gap-3">
             <div className="flex flex-wrap gap-3 text-sm">
-              <Kpi etiqueta="Pendientes" valor={data.kpi.pendientes} />
+              <Kpi
+                etiqueta="Prioridad Alta pendientes"
+                valor={data.kpi.prioridad_alta_pendientes}
+              />
               <Kpi
                 etiqueta="En intervención"
                 valor={data.kpi.en_intervencion}
               />
               <Kpi
-                etiqueta="Resueltos esta semana"
-                valor={data.kpi.resueltos_semana}
+                etiqueta="Resueltos / Derivados"
+                valor={data.kpi.resueltos_derivados}
               />
               <Kpi
-                etiqueta="Casos del distrito"
-                valor={data.casos.casos}
-                extra={
-                  data.casos.fecha_corte
-                    ? `CDC Minsa · ${formatearFechaLarga(data.casos.fecha_corte)}`
-                    : undefined
-                }
+                etiqueta="Ruido filtrado por IA"
+                valor={data.kpi.ruido_filtrado_ia}
+                extra="Fotos rechazadas, nunca llegaron a ser un foco"
               />
+              {data.jurisdiccion.ubigeo !== "todos" && (
+                <Kpi
+                  etiqueta="Casos del distrito"
+                  valor={data.casos.casos}
+                  extra={
+                    data.casos.fecha_corte
+                      ? `CDC Minsa · ${formatearFechaLarga(data.casos.fecha_corte)}`
+                      : undefined
+                  }
+                />
+              )}
             </div>
 
             <div className="min-h-0 flex-1 overflow-auto rounded-2xl border border-navy/10 bg-blanco">
@@ -362,18 +416,20 @@ export function PanelAutoridad() {
                               f.tipo_recipiente as TipoRecipienteId
                             ] ?? f.tipo_recipiente}
                           </Link>
-                          {f.es_vivienda && (
-                            <span className="ml-2 text-xs text-azul">
-                              vivienda, con consentimiento
-                            </span>
-                          )}
                         </td>
                         <td className="px-3 py-2">
-                          <div className="flex items-center gap-2">
-                            <Semaforo nivel={f.semaforo} className="scale-90" />
-                            <span className="tabular-nums font-bold">
-                              {f.prioridad.toFixed(2)}
+                          <div className="flex items-center gap-3">
+                            <span className="font-bold text-navy">
+                              {ETIQUETA_PRIORIDAD[f.prioridad_etiqueta]}
                             </span>
+                            <span className="tabular-nums text-navy/70">
+                              {f.score_certeza}% certeza
+                            </span>
+                            {f.confirmaciones > 0 && (
+                              <span className="tabular-nums text-navy/60">
+                                +{f.confirmaciones}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="px-3 py-2 capitalize text-navy/80">

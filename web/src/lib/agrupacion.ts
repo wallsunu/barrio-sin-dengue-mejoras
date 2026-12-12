@@ -37,8 +37,13 @@ export function esDuplicado(
 ): boolean {
   if (foco.espacio !== candidato.espacio) return false;
   if (metrosEntre(candidato, foco) >= RADIO_METROS) return false;
+  // Panel de Autoridad v2 (C0): en_revision también cuenta como activo para
+  // la deduplicación, igual que pendiente y en_intervencion, porque es un
+  // paso intermedio del mismo flujo (antes de este cambio no existía).
   const activo =
-    foco.estado === "pendiente" || foco.estado === "en_intervencion";
+    foco.estado === "pendiente" ||
+    foco.estado === "en_revision" ||
+    foco.estado === "en_intervencion";
   if (!activo && !dentroDeVentana(foco.creado_en, ahora)) return false;
   return true;
 }

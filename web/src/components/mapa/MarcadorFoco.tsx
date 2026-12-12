@@ -12,8 +12,10 @@ const COLORES: Record<SemaforoNivel, string> = {
 
 const ESTADO_ICONO: Record<string, string> = {
   pendiente: "●",
+  en_revision: "◔",
   en_intervencion: "◐",
   resuelto: "✓",
+  derivado: "↪",
   descartado: "×",
 };
 

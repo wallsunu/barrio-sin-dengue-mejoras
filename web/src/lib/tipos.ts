@@ -226,6 +226,30 @@ export const ETIQUETAS_RECIPIENTE: Record<TipoRecipienteId, string> = {
  * los que el Minsa pide vaciar o cambiar a diario tienen menor riesgo
  * mientras se siga esa recomendación.
  */
+/** Etiquetas en español para el diagnóstico de la IA (Panel de Autoridad v2, punto 3). */
+export const ETIQUETAS_AGUA_VISIBLE: Record<z.infer<typeof TriEstado>, string> = {
+  si: "Agua visible",
+  no: "Sin agua visible",
+  no_se_puede_determinar: "No se pudo determinar",
+};
+
+export const ETIQUETAS_ORGANISMO_VISIBLE: Record<
+  PosibleOrganismoVisibleId,
+  string
+> = {
+  ninguno_visible: "Ningún organismo visible",
+  posibles_larvas_o_pupas: "Posibles larvas o pupas",
+  no_se_puede_determinar: "No se pudo determinar",
+};
+
+export const ETIQUETAS_SENAL_VISUAL: Record<z.infer<typeof SenalVisual>, string> = {
+  paredes_con_restos_organicos: "Paredes con restos orgánicos",
+  agua_turbia_o_verdosa: "Agua turbia o verdosa",
+  vegetacion_o_musgo: "Vegetación o musgo",
+  acumulacion_de_basura: "Acumulación de basura",
+  sin_senales_particulares: "Sin señales particulares",
+};
+
 export const RIESGO_BASE_POR_TIPO: Record<TipoRecipienteId, z.infer<typeof NivelRiesgo>> = {
   tanque_cisterna: "alto",
   balde_bidon_cilindro: "alto",
