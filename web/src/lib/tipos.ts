@@ -125,12 +125,82 @@ export type NivelConfianzaId = z.infer<typeof NivelConfianza>;
 export type PosibleOrganismoVisibleId = z.infer<typeof PosibleOrganismoVisible>;
 export type EstadoRecipienteId = z.infer<typeof EstadoRecipiente>;
 export type SemaforoNivel = "alta" | "media" | "baja";
+/**
+ * Flujo lineal del Panel de Autoridad v2 (C0): pendiente → en_revision →
+ * en_intervencion → resuelto, con una salida a "derivado" (deriva a otra
+ * entidad o no procede) desde cualquier estado no terminal. `descartado` se
+ * conserva por compatibilidad con datos y flujos previos (Bloque B/C1), pero
+ * el flujo nuevo usa "derivado" con `motivo_derivacion` obligatorio. Ver
+ * `TRANSICIONES_VALIDAS_FOCO` para las transiciones permitidas.
+ */
 export type EstadoFoco =
   | "pendiente"
+  | "en_revision"
   | "en_intervencion"
   | "resuelto"
+  | "derivado"
   | "descartado";
 export type TipoEspacio = "publico" | "casa";
+
+/** Transiciones válidas del flujo lineal (Panel de Autoridad v2). */
+export const TRANSICIONES_VALIDAS_FOCO: Record<EstadoFoco, EstadoFoco[]> = {
+  pendiente: ["en_revision", "derivado", "descartado"],
+  en_revision: ["en_intervencion", "derivado", "descartado"],
+  en_intervencion: ["resuelto", "derivado", "descartado"],
+  resuelto: [],
+  derivado: [],
+  descartado: [],
+};
+
+export function transicionValida(
+  actual: EstadoFoco,
+  nuevo: EstadoFoco,
+): boolean {
+  return TRANSICIONES_VALIDAS_FOCO[actual]?.includes(nuevo) ?? false;
+}
+
+/** Unidad municipal a cargo de la intervención (Panel de Autoridad v2). */
+export const UnidadMunicipal = z.enum([
+  "limpieza_publica",
+  "parques_y_jardines",
+  "salud_y_sanidad",
+  "fiscalizacion",
+]);
+export type UnidadMunicipalId = z.infer<typeof UnidadMunicipal>;
+
+export const ETIQUETAS_UNIDAD_MUNICIPAL: Record<UnidadMunicipalId, string> = {
+  limpieza_publica: "Limpieza Pública",
+  parques_y_jardines: "Parques y Jardines",
+  salud_y_sanidad: "Salud y Sanidad",
+  fiscalizacion: "Fiscalización",
+};
+
+/** Sugerencia conservadora de unidad municipal por tipo de recipiente. */
+export function unidadMunicipalSugerida(
+  tipo: TipoRecipienteId,
+): UnidadMunicipalId {
+  if (tipo === "canaleta_techo" || tipo === "piscina_armable") {
+    return "parques_y_jardines";
+  }
+  if (tipo === "inservibles_acumulados") return "limpieza_publica";
+  return "salud_y_sanidad";
+}
+
+/** Motivo obligatorio al derivar un foco o marcarlo "no procede" (Panel de Autoridad v2). */
+export const MotivoDerivacion = z.enum([
+  "diris",
+  "sedapal",
+  "mml",
+  "no_corresponde",
+]);
+export type MotivoDerivacionId = z.infer<typeof MotivoDerivacion>;
+
+export const ETIQUETAS_MOTIVO_DERIVACION: Record<MotivoDerivacionId, string> = {
+  diris: "Derivado a DIRIS (control larvario/vigilancia)",
+  sedapal: "Derivado a SEDAPAL (aniego/red)",
+  mml: "Derivado a MML (vía metropolitana)",
+  no_corresponde: "Sin evidencia suficiente / No corresponde",
+};
 
 export const ETIQUETAS_RECIPIENTE: Record<TipoRecipienteId, string> = {
   tanque_cisterna: "Tanque o cisterna",
