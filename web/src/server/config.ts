@@ -20,6 +20,9 @@ const EnvSchema = z.object({
     .optional()
     .transform((v) => v?.trim() || undefined),
   ANALISIS_SECRET: z.string().optional(),
+  // Código compartido para entrar al panel de autoridad (C2). Si no está
+  // definido, el panel sigue abierto como en la demo.
+  AUTORIDAD_CODIGO: z.string().optional(),
   DISTRITO_SEMILLAS: z.string().default("SAN JUAN DE LURIGANCHO"),
   NEXT_PUBLIC_FECHA_CORTE_CASOS: z.string().default("2026-12-10"),
   LIMITE_REPORTES_DIA: z.coerce.number().int().positive().default(10),
@@ -30,6 +33,8 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   geminiListo: boolean;
   /** Secreto HMAC para firmar el análisis entre /api/analizar y /api/reportes. */
   analisisSecret: string;
+  /** Si hay código de acceso configurado para el panel de autoridad (C2). */
+  autoridadProtegida: boolean;
 };
 
 let cache: AppConfig | null = null;
@@ -44,6 +49,7 @@ export function getConfig(): AppConfig {
     SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     ANALISIS_SECRET: process.env.ANALISIS_SECRET,
+    AUTORIDAD_CODIGO: process.env.AUTORIDAD_CODIGO,
     DISTRITO_SEMILLAS: process.env.DISTRITO_SEMILLAS,
     NEXT_PUBLIC_FECHA_CORTE_CASOS: process.env.NEXT_PUBLIC_FECHA_CORTE_CASOS,
     LIMITE_REPORTES_DIA: process.env.LIMITE_REPORTES_DIA,
@@ -72,6 +78,7 @@ export function getConfig(): AppConfig {
     supabaseListo: Boolean(data.SUPABASE_URL && data.SUPABASE_SERVICE_ROLE_KEY),
     geminiListo: Boolean(data.GEMINI_API_KEY),
     analisisSecret,
+    autoridadProtegida: Boolean(data.AUTORIDAD_CODIGO),
   };
   return cache;
 }
