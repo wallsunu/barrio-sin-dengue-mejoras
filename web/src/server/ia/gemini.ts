@@ -30,7 +30,7 @@ export async function pingGemini(): Promise<boolean> {
   }
   try {
     const cfg = getConfig();
-    const modelo = cfg.GEMINI_MODEL || "gemini-2.0-flash";
+    const modelo = cfg.GEMINI_MODEL || "gemini-3.5-flash-lite";
     await ai.models.get({ model: modelo });
     cachePing = { ok: true, expira: Date.now() + CACHE_PING_MS };
     return true;
