@@ -30,6 +30,7 @@ type DataAnalizar = {
   modelo: string | null;
   respaldo: boolean;
   analisis_disponible: boolean;
+  analisis_token: string | null;
 };
 
 type BusquedaItem = {
@@ -47,6 +48,7 @@ export function FlujoReportar() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [analisis, setAnalisis] = useState<Analisis | null>(null);
   const [fotoHash, setFotoHash] = useState<string | null>(null);
+  const [analisisToken, setAnalisisToken] = useState<string | null>(null);
   const [respaldo, setRespaldo] = useState(false);
   const [analisisDisponible, setAnalisisDisponible] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -135,6 +137,7 @@ export function FlujoReportar() {
       }
       setAnalisis(json.data.analisis);
       setFotoHash(json.data.foto_hash);
+      setAnalisisToken(json.data.analisis_token);
       setRespaldo(json.data.respaldo);
       setAnalisisDisponible(json.data.analisis_disponible);
       setPaso("resultado");
@@ -170,6 +173,7 @@ export function FlujoReportar() {
       form.append("espacio", espacio);
       form.append("analisis", JSON.stringify(analisis));
       if (fotoHash) form.append("foto_hash", fotoHash);
+      if (analisisToken) form.append("analisis_token", analisisToken);
       if (espacio === "casa" && opcionCasa) {
         form.append(
           "consentimiento",
@@ -247,6 +251,7 @@ export function FlujoReportar() {
     });
     setAnalisisDisponible(true);
     setRespaldo(false);
+    setAnalisisToken(null);
     setPaso("resultado");
   }
 
@@ -255,6 +260,7 @@ export function FlujoReportar() {
     setAnalisis(null);
     setFotoBlob(null);
     setFotoHash(null);
+    setAnalisisToken(null);
     setRespaldo(false);
     setAnalisisDisponible(true);
     setError(null);

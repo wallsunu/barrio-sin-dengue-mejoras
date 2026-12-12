@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fail, ok } from "@/lib/api";
-import { AnalisisSchema } from "@/lib/tipos";
+import { AnalisisSchema, type Analisis } from "@/lib/tipos";
 import { crearReporte } from "@/server/servicios/crearReporte";
+import { verificarAnalisisToken } from "@/server/ia/analisis-token";
 
 const BodyMeta = z.object({
   reporte_id: z.string().uuid(),
@@ -10,7 +11,11 @@ const BodyMeta = z.object({
   lat: z.coerce.number().min(-90).max(90),
   lng: z.coerce.number().min(-180).max(180),
   espacio: z.enum(["publico", "casa"]),
+  // El servidor nunca confía en este campo para decidir confianza_ia,
+  // semáforo o acción: solo lo usa para saber si el origen es "manual" (A1)
+  // o "ia" (en cuyo caso exige analisis_token, ver A5).
   analisis: AnalisisSchema,
+  analisis_token: z.string().optional().nullable(),
   foto_hash: z.string().optional().nullable(),
   consentimiento: z
     .object({
@@ -22,6 +27,46 @@ const BodyMeta = z.object({
     .optional()
     .nullable(),
 });
+
+const ANALISIS_NO_VERIFICADO = {
+  codigo: "ANALISIS_NO_VERIFICADO",
+  mensaje:
+    "Tu análisis no se pudo verificar. Vuelve a analizar la foto e inténtalo de nuevo.",
+} as const;
+
+/**
+ * Decide qué análisis usar para crear el reporte, sin confiar en el que
+ * mandó el navegador: el origen "ia" exige un analisis_token firmado por
+ * /api/analizar; el origen "manual" (A1) no lo necesita, pero el servidor
+ * reconstruye el análisis desde cero y solo toma el tipo de recipiente que
+ * eligió el vecino.
+ */
+function resolverAnalisisConfiable(
+  meta: z.infer<typeof BodyMeta>,
+): Analisis | null {
+  if (meta.analisis.origen_analisis === "manual") {
+    if (!meta.analisis.tipo_recipiente) return null;
+    return {
+      es_valida: true,
+      motivo_rechazo: null,
+      tipo_recipiente: meta.analisis.tipo_recipiente,
+      agua_visible: "no_se_puede_determinar",
+      tiene_tapa: "no_se_puede_determinar",
+      larvas_visibles: "no_se_puede_determinar",
+      confianza_ia: 0,
+      explicacion:
+        "Elegiste el tipo de recipiente a mano, sin verificación de la IA.",
+      accion_recomendada: "reportar_a_autoridad",
+      origen_analisis: "manual",
+    };
+  }
+
+  if (!meta.analisis_token) return null;
+  const verificado = verificarAnalisisToken(meta.analisis_token);
+  if (!verificado) return null;
+  if (meta.foto_hash && verificado.fotoHash !== meta.foto_hash) return null;
+  return verificado.analisis;
+}
 
 export async function POST(req: Request) {
   try {
@@ -41,6 +86,7 @@ export async function POST(req: Request) {
         espacio: form.get("espacio"),
         analisis:
           typeof analisisRaw === "string" ? JSON.parse(analisisRaw) : analisisRaw,
+        analisis_token: form.get("analisis_token") || null,
         foto_hash: form.get("foto_hash") || null,
         consentimiento:
           typeof consentimientoRaw === "string" && consentimientoRaw
@@ -66,8 +112,17 @@ export async function POST(req: Request) {
       );
     }
 
+    const analisisConfiable = resolverAnalisisConfiable(meta);
+    if (!analisisConfiable) {
+      return NextResponse.json(
+        fail(ANALISIS_NO_VERIFICADO.codigo, ANALISIS_NO_VERIFICADO.mensaje),
+        { status: 409 },
+      );
+    }
+
     const data = await crearReporte({
       ...meta,
+      analisis: analisisConfiable,
       foto,
       foto_hash: meta.foto_hash ?? null,
       consentimiento: meta.consentimiento ?? null,

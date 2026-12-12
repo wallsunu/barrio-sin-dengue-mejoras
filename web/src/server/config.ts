@@ -1,4 +1,5 @@
 import "server-only";
+import { randomBytes } from "crypto";
 import { z } from "zod";
 
 const EnvSchema = z.object({
@@ -18,6 +19,7 @@ const EnvSchema = z.object({
     .string()
     .optional()
     .transform((v) => v?.trim() || undefined),
+  ANALISIS_SECRET: z.string().optional(),
   DISTRITO_SEMILLAS: z.string().default("SAN JUAN DE LURIGANCHO"),
   NEXT_PUBLIC_FECHA_CORTE_CASOS: z.string().default("2026-12-10"),
   LIMITE_REPORTES_DIA: z.coerce.number().int().positive().default(10),
@@ -26,6 +28,8 @@ const EnvSchema = z.object({
 export type AppConfig = z.infer<typeof EnvSchema> & {
   supabaseListo: boolean;
   geminiListo: boolean;
+  /** Secreto HMAC para firmar el análisis entre /api/analizar y /api/reportes. */
+  analisisSecret: string;
 };
 
 let cache: AppConfig | null = null;
@@ -39,6 +43,7 @@ export function getConfig(): AppConfig {
     GEMINI_MODEL: process.env.GEMINI_MODEL,
     SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    ANALISIS_SECRET: process.env.ANALISIS_SECRET,
     DISTRITO_SEMILLAS: process.env.DISTRITO_SEMILLAS,
     NEXT_PUBLIC_FECHA_CORTE_CASOS: process.env.NEXT_PUBLIC_FECHA_CORTE_CASOS,
     LIMITE_REPORTES_DIA: process.env.LIMITE_REPORTES_DIA,
@@ -51,10 +56,22 @@ export function getConfig(): AppConfig {
   }
 
   const data = parsed.data;
+  let analisisSecret = data.ANALISIS_SECRET;
+  if (!analisisSecret) {
+    // La demo no puede caerse por faltar el secreto, pero sin ANALISIS_SECRET
+    // en el entorno, los tokens solo son válidos dentro de este proceso (no
+    // sobreviven un redeploy ni se comparten entre instancias de Vercel).
+    analisisSecret = randomBytes(32).toString("hex");
+    console.warn(
+      "ANALISIS_SECRET no está configurado: se generó uno temporal solo para este proceso. Defínelo en el entorno antes de desplegar.",
+    );
+  }
+
   cache = {
     ...data,
     supabaseListo: Boolean(data.SUPABASE_URL && data.SUPABASE_SERVICE_ROLE_KEY),
     geminiListo: Boolean(data.GEMINI_API_KEY),
+    analisisSecret,
   };
   return cache;
 }
