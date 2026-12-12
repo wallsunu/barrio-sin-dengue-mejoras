@@ -1,12 +1,43 @@
 import "server-only";
+import { randomUUID } from "crypto";
 import { getSupabase } from "@/lib/supabase";
 import {
   memoriaConfirmaciones,
   memoriaFocos,
+  memoriaRechazos,
   memoriaReportes,
   type FocoRow,
   type ReporteRow,
 } from "./memoria";
+
+/**
+ * Registra una foto rechazada (B1): nunca crea un foco, solo queda en
+ * `rechazos` para transparencia y para el antiabuso de 9.4.
+ */
+export async function insertarRechazo(args: {
+  dispositivo_id: string;
+  motivo: string;
+  foto_hash?: string | null;
+}): Promise<void> {
+  const creado_en = new Date().toISOString();
+  const sb = getSupabase();
+  if (sb) {
+    await sb.from("rechazos").insert({
+      id: randomUUID(),
+      dispositivo_id: args.dispositivo_id,
+      motivo: args.motivo,
+      foto_hash: args.foto_hash ?? null,
+      creado_en,
+    });
+    return;
+  }
+  memoriaRechazos.push({
+    dispositivo_id: args.dispositivo_id,
+    motivo: args.motivo,
+    foto_hash: args.foto_hash ?? null,
+    creado_en,
+  });
+}
 
 export async function listarFocosVisiblesBbox(args: {
   minLat: number;

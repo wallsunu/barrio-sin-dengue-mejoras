@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fail, ok } from "@/lib/api";
-import { AnalisisSchema, type Analisis } from "@/lib/tipos";
+import { AnalisisSchema, RIESGO_BASE_POR_TIPO, type Analisis } from "@/lib/tipos";
 import { crearReporte } from "@/server/servicios/crearReporte";
 import { verificarAnalisisToken } from "@/server/ia/analisis-token";
 
@@ -49,14 +49,21 @@ function resolverAnalisisConfiable(
     return {
       es_valida: true,
       motivo_rechazo: null,
-      tipo_recipiente: meta.analisis.tipo_recipiente,
+      estado_recipiente: "no_se_puede_determinar",
       agua_visible: "no_se_puede_determinar",
+      senales_visuales: [],
+      posible_organismo_visible: "no_se_puede_determinar",
       tiene_tapa: "no_se_puede_determinar",
-      larvas_visibles: "no_se_puede_determinar",
-      confianza_ia: 0,
+      tipo_recipiente: meta.analisis.tipo_recipiente,
+      // Sin verificación de IA: confianza siempre baja (B1), así la matriz de
+      // semáforo nunca lo deja en "verde".
+      nivel_confianza: "baja",
+      nivel_riesgo: RIESGO_BASE_POR_TIPO[meta.analisis.tipo_recipiente],
+      recomendacion_inmediata: "Revisa la acción del Minsa para este tipo de recipiente.",
+      accion_recomendada: "reportar_a_autoridad",
       explicacion:
         "Elegiste el tipo de recipiente a mano, sin verificación de la IA.",
-      accion_recomendada: "reportar_a_autoridad",
+      confianza_ia: 0,
       origen_analisis: "manual",
     };
   }

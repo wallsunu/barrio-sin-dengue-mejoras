@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "crypto";
 import { buscarCasos } from "@/lib/casos";
 import { calcularPrioridad } from "@/lib/prioridad";
-import type { Analisis } from "@/lib/tipos";
+import type { Analisis, NivelConfianzaId, NivelRiesgoId } from "@/lib/tipos";
 import {
   actualizarFoco,
   insertarConfirmacion,
@@ -44,11 +44,11 @@ export async function confirmarSigueAhi(args: {
   );
   const analisis: Pick<
     Analisis,
-    "confianza_ia" | "agua_visible" | "larvas_visibles"
+    "nivel_riesgo" | "nivel_confianza" | "posible_organismo_visible"
   > = {
-    confianza_ia: Number(foco.confianza_ia),
-    agua_visible: "no_se_puede_determinar",
-    larvas_visibles: "no_se_puede_determinar",
+    nivel_riesgo: (foco.nivel_riesgo as NivelRiesgoId | null) ?? null,
+    nivel_confianza: (foco.nivel_confianza as NivelConfianzaId) ?? "media",
+    posible_organismo_visible: "no_se_puede_determinar",
   };
   const desglose = calcularPrioridad({
     analisis,

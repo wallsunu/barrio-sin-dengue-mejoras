@@ -15,6 +15,9 @@ export async function POST(req: Request) {
     const form = await req.formData();
     const archivo = form.get("foto");
     const espacioRaw = form.get("espacio") ?? "publico";
+    const dispositivoRaw = form.get("dispositivo_id");
+    const dispositivo_id =
+      typeof dispositivoRaw === "string" && dispositivoRaw ? dispositivoRaw : null;
 
     const espacioParsed = Espacio.safeParse(espacioRaw);
     if (!espacioParsed.success) {
@@ -37,6 +40,7 @@ export async function POST(req: Request) {
       buffer,
       mime,
       espacio: espacioParsed.data,
+      dispositivo_id,
     });
 
     // Solo se firma un token cuando hay un análisis real y válido de la IA.

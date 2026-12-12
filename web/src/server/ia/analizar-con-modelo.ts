@@ -4,6 +4,8 @@ import { getConfig } from "@/server/config";
 import { getGeminiClient } from "@/server/ia/gemini";
 import { promptAnalisisFoto } from "@/server/ia/prompts";
 import { AnalisisSchema, type Analisis } from "@/lib/tipos";
+import { PESO_CONFIANZA, PESO_RIESGO } from "@/lib/prioridad";
+import { aplicarGuardrails } from "@/server/ia/guardrails";
 
 function parsearJsonModelo(texto: string): unknown {
   const limpio = texto
@@ -20,9 +22,10 @@ function esGemma(modelo: string): boolean {
 
 /**
  * Esquema plano para `responseSchema` de Gemini. El orden de propiedades es
- * el que hoy tiene `AnalisisSchema` en lib/tipos.ts (visual grounding).
- * Si Bloque B reordena los campos del análisis, este orden debe actualizarse
- * junto con el prompt para que coincidan.
+ * el que tiene `AnalisisSchema` en lib/tipos.ts (visual grounding, B2): primero
+ * la validez, luego lo observable en la imagen, después la clasificación y al
+ * final riesgo/confianza/recomendación. Si se reordena allí, actualizar
+ * también aquí y en `prompts/analisis_foto.md`.
  */
 const ESQUEMA_ANALISIS: Schema = {
   type: Type.OBJECT,
@@ -37,7 +40,43 @@ const ESQUEMA_ANALISIS: Schema = {
         "no_relacionada",
         "persona_en_primer_plano",
         "sin_recipiente_visible",
+        "captura_o_meme",
+        "objeto_irrelevante",
+        "angulo_sin_boca_visible",
       ],
+    },
+    estado_recipiente: {
+      type: Type.STRING,
+      nullable: true,
+      enum: [
+        "con_agua_limpia_o_estancada",
+        "vacio_destapado",
+        "vacio_tapado",
+        "seco_boca_arriba",
+        "no_se_puede_determinar",
+      ],
+    },
+    agua_visible: { type: Type.STRING, enum: ["si", "no", "no_se_puede_determinar"] },
+    senales_visuales: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.STRING,
+        enum: [
+          "paredes_con_restos_organicos",
+          "agua_turbia_o_verdosa",
+          "vegetacion_o_musgo",
+          "acumulacion_de_basura",
+          "sin_senales_particulares",
+        ],
+      },
+    },
+    posible_organismo_visible: {
+      type: Type.STRING,
+      enum: ["ninguno_visible", "posibles_larvas_o_pupas", "no_se_puede_determinar"],
+    },
+    tiene_tapa: {
+      type: Type.STRING,
+      enum: ["si", "no", "no_aplica", "no_se_puede_determinar"],
     },
     tipo_recipiente: {
       type: Type.STRING,
@@ -58,17 +97,13 @@ const ESQUEMA_ANALISIS: Schema = {
         "otro",
       ],
     },
-    agua_visible: { type: Type.STRING, enum: ["si", "no", "no_se_puede_determinar"] },
-    tiene_tapa: {
+    nivel_confianza: { type: Type.STRING, enum: ["alta", "media", "baja"] },
+    nivel_riesgo: {
       type: Type.STRING,
-      enum: ["si", "no", "no_aplica", "no_se_puede_determinar"],
+      nullable: true,
+      enum: ["alto", "medio", "bajo"],
     },
-    larvas_visibles: {
-      type: Type.STRING,
-      enum: ["si", "no", "no_se_puede_determinar"],
-    },
-    confianza_ia: { type: Type.NUMBER },
-    explicacion: { type: Type.STRING },
+    recomendacion_inmediata: { type: Type.STRING },
     accion_recomendada: {
       type: Type.STRING,
       nullable: true,
@@ -82,28 +117,36 @@ const ESQUEMA_ANALISIS: Schema = {
         "reportar_a_autoridad",
       ],
     },
+    explicacion: { type: Type.STRING },
   },
   propertyOrdering: [
     "es_valida",
     "motivo_rechazo",
-    "tipo_recipiente",
+    "estado_recipiente",
     "agua_visible",
+    "senales_visuales",
+    "posible_organismo_visible",
     "tiene_tapa",
-    "larvas_visibles",
-    "confianza_ia",
-    "explicacion",
+    "tipo_recipiente",
+    "nivel_confianza",
+    "nivel_riesgo",
+    "recomendacion_inmediata",
     "accion_recomendada",
+    "explicacion",
   ],
   required: [
     "es_valida",
     "motivo_rechazo",
-    "tipo_recipiente",
+    "estado_recipiente",
     "agua_visible",
+    "posible_organismo_visible",
     "tiene_tapa",
-    "larvas_visibles",
-    "confianza_ia",
-    "explicacion",
+    "tipo_recipiente",
+    "nivel_confianza",
+    "nivel_riesgo",
+    "recomendacion_inmediata",
     "accion_recomendada",
+    "explicacion",
   ],
 };
 
@@ -239,6 +282,16 @@ export async function analizarConReintentos(args: {
         );
         continue;
       }
+      // confianza_ia es legado (compatibilidad con la columna numérica de
+      // Supabase y datos semilla): se deriva de nivel_riesgo/nivel_confianza,
+      // el modelo ya no la decide por separado.
+      const conConfianzaDerivada: Analisis = {
+        ...parsed.data,
+        confianza_ia: parsed.data.nivel_riesgo
+          ? PESO_RIESGO[parsed.data.nivel_riesgo] * PESO_CONFIANZA[parsed.data.nivel_confianza]
+          : 0,
+      };
+      const { analisis, violado } = aplicarGuardrails(conConfianzaDerivada);
       console.info(
         JSON.stringify({
           evento: "intento_modelo",
@@ -247,10 +300,11 @@ export async function analizarConReintentos(args: {
           ok: true,
           respaldo: intento.respaldo,
           variante,
+          guardrail_activado: violado,
         }),
       );
       return {
-        analisis: parsed.data,
+        analisis,
         modelo: intento.modelo,
         desde_respaldo: intento.respaldo,
       };
@@ -282,14 +336,20 @@ export function analisisRespaldoDeterminista(): Analisis {
   return {
     es_valida: false,
     motivo_rechazo: "no_se_pudo_analizar",
-    tipo_recipiente: null,
+    estado_recipiente: null,
     agua_visible: "no_se_puede_determinar",
+    senales_visuales: [],
+    posible_organismo_visible: "no_se_puede_determinar",
     tiene_tapa: "no_se_puede_determinar",
-    larvas_visibles: "no_se_puede_determinar",
-    confianza_ia: 0,
+    tipo_recipiente: null,
+    nivel_confianza: "baja",
+    nivel_riesgo: null,
+    recomendacion_inmediata:
+      "No pudimos analizar tu foto. Inténtalo de nuevo o elige el tipo a mano.",
+    accion_recomendada: null,
     explicacion:
       "No pudimos analizar tu foto en este momento. Puedes intentarlo de nuevo o elegir el tipo de recipiente a mano.",
-    accion_recomendada: null,
+    confianza_ia: 0,
     origen_analisis: "ia",
   };
 }

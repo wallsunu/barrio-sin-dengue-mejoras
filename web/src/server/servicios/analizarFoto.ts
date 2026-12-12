@@ -9,6 +9,7 @@ import {
   guardarCacheAnalisis,
   leerCacheAnalisis,
 } from "@/server/ia/cache-analisis";
+import { insertarRechazo } from "@/server/repositorios/focos";
 import type { Analisis } from "@/lib/tipos";
 
 const LIMITE_BYTES = 5 * 1024 * 1024;
@@ -27,6 +28,7 @@ export async function analizarFoto(args: {
   buffer: Buffer;
   mime: string;
   espacio: "publico" | "casa";
+  dispositivo_id?: string | null;
 }): Promise<ResultadoAnalizar> {
   if (!MIMES.has(args.mime)) {
     throw Object.assign(new Error("Solo aceptamos JPEG, PNG o WebP."), {
@@ -97,6 +99,16 @@ export async function analizarFoto(args: {
         respaldo: desde_respaldo,
       }),
     );
+    // Rechazo real del modelo (no un fallo de infraestructura): se registra
+    // en `rechazos` (B1). No crea foco. Los fallos sin modelo (sin API key o
+    // tiempo agotado, "no_se_pudo_analizar") no cuentan contra el vecino.
+    if (!analisis.es_valida && args.dispositivo_id) {
+      await insertarRechazo({
+        dispositivo_id: args.dispositivo_id,
+        motivo: analisis.motivo_rechazo ?? "no_relacionada",
+        foto_hash,
+      });
+    }
     return {
       analisis,
       foto_hash,

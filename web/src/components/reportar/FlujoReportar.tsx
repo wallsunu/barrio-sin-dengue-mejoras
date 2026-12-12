@@ -13,7 +13,7 @@ import {
   leerDistritoGuardado,
 } from "@/lib/ubicacion-local";
 import type { Analisis, TipoEspacio, TipoRecipienteId } from "@/lib/tipos";
-import { ETIQUETAS_RECIPIENTE } from "@/lib/tipos";
+import { ETIQUETAS_RECIPIENTE, RIESGO_BASE_POR_TIPO } from "@/lib/tipos";
 
 type Paso =
   | "foto"
@@ -128,6 +128,7 @@ export function FlujoReportar() {
       const form = new FormData();
       form.append("foto", fotoBlob, "criadero.jpg");
       form.append("espacio", espacio);
+      form.append("dispositivo_id", obtenerDispositivoId());
       const res = await fetch("/api/analizar", { method: "POST", body: form });
       const json = (await res.json()) as ApiRespuesta<DataAnalizar>;
       if (!json.ok) {
@@ -239,14 +240,20 @@ export function FlujoReportar() {
     setAnalisis({
       es_valida: true,
       motivo_rechazo: null,
-      tipo_recipiente: tipo,
+      estado_recipiente: "no_se_puede_determinar",
       agua_visible: "no_se_puede_determinar",
+      senales_visuales: [],
+      posible_organismo_visible: "no_se_puede_determinar",
       tiene_tapa: "no_se_puede_determinar",
-      larvas_visibles: "no_se_puede_determinar",
-      confianza_ia: 0,
+      tipo_recipiente: tipo,
+      // Sin verificación de IA: confianza siempre baja, nunca se muestra como verificado.
+      nivel_confianza: "baja",
+      nivel_riesgo: RIESGO_BASE_POR_TIPO[tipo],
+      recomendacion_inmediata: "Revisa la acción del Minsa para este tipo de recipiente.",
+      accion_recomendada: "reportar_a_autoridad",
       explicacion:
         "Elegiste el tipo de recipiente a mano, sin verificación de la IA. Revisa la acción del Minsa para este tipo.",
-      accion_recomendada: "reportar_a_autoridad",
+      confianza_ia: 0,
       origen_analisis: "manual",
     });
     setAnalisisDisponible(true);

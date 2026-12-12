@@ -19,6 +19,11 @@ export type FocoRow = {
   confirmaciones: number;
   prioridad: number;
   semaforo: SemaforoNivel;
+  // B1: riesgo entomológico y certeza visual por separado, y el semáforo que
+  // salió solo de esa matriz (antes de que la prioridad numérica lo suba).
+  nivel_riesgo: string | null;
+  nivel_confianza: string;
+  semaforo_matriz: SemaforoNivel;
   desglose_prioridad: DesglosePrioridad | null;
   estado: "pendiente" | "en_intervencion" | "resuelto" | "descartado";
   foto_despues_path: string | null;
@@ -60,7 +65,12 @@ const g = globalThis as unknown as {
   __bsd_focos?: FocoRow[];
   __bsd_reportes?: ReporteRow[];
   __bsd_confirmaciones?: ConfirmacionRow[];
-  __bsd_rechazos?: { dispositivo_id: string; motivo: string; creado_en: string }[];
+  __bsd_rechazos?: {
+    dispositivo_id: string;
+    motivo: string;
+    foto_hash: string | null;
+    creado_en: string;
+  }[];
   __bsd_historial?: HistorialRow[];
   __bsd_fotos_memoria?: Map<string, string>;
 };

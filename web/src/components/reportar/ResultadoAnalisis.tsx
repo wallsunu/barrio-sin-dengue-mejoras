@@ -13,15 +13,21 @@ import { calcularPrioridad } from "@/lib/prioridad";
 
 const MOTIVOS: Record<string, string> = {
   borrosa:
-    "La foto salió muy borrosa. Acércate al recipiente y mantén el celular firme.",
+    "La foto salió muy borrosa. Acércate y mantén el celular firme.",
   oscura:
-    "La foto salió muy oscura. Tómala con más luz o acércate al recipiente.",
+    "La foto salió muy oscura. Toma la foto con más luz, de preferencia de día.",
   no_relacionada:
-    "Esta foto no muestra un recipiente. Apunta a tanques, llantas, baldes u otros objetos con agua.",
+    "Esta foto no muestra un recipiente. Apunta la cámara al recipiente, no a otra cosa.",
+  captura_o_meme:
+    "Esto parece una captura de pantalla o un meme. Toma una foto nueva del recipiente real.",
+  objeto_irrelevante:
+    "Este objeto no puede acumular agua en este contexto. Fotografía el recipiente u objeto que sí puede.",
   persona_en_primer_plano:
     "Se ve una persona en primer plano. Enfoca el recipiente, no a las personas.",
   sin_recipiente_visible:
-    "No se ve un recipiente que acumule agua. Acércate al objeto que quieres reportar.",
+    "No se ve un recipiente que acumule agua. Acércate más al objeto que quieres reportar.",
+  angulo_sin_boca_visible:
+    "El ángulo no deja ver la boca del recipiente. Acércate y toma la foto desde arriba.",
   no_se_pudo_analizar:
     "No pudimos analizar tu foto en este momento. Puedes intentarlo de nuevo o elegir el tipo de recipiente a mano.",
 };
@@ -116,6 +122,9 @@ export function ResultadoAnalisis({
             <PictogramaRecipiente tipo={null} size={64} aria-label="Foto rechazada" />
           </div>
         </div>
+        <span className="inline-flex w-fit items-center rounded-full border border-navy/20 bg-navy/10 px-3 py-1 text-xs font-bold text-navy/70">
+          Descartada
+        </span>
         <h2 className="font-titulo text-2xl text-navy">Hay que tomar otra foto</h2>
         <p className="text-[15px] text-navy" aria-live="polite">
           {motivo}
@@ -173,6 +182,9 @@ export function ResultadoAnalisis({
         </span>
       )}
       <p className="text-[15px] text-navy">{analisis.explicacion}</p>
+      {analisis.recomendacion_inmediata && (
+        <p className="text-sm font-bold text-navy">{analisis.recomendacion_inmediata}</p>
+      )}
       {respaldo && (
         <p className="text-sm text-navy/70">
           Usamos un análisis de respaldo porque el modelo no respondió a tiempo.
