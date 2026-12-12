@@ -12,14 +12,16 @@ import {
   guardarDistrito,
   leerDistritoGuardado,
 } from "@/lib/ubicacion-local";
-import type { Analisis, TipoEspacio } from "@/lib/tipos";
+import type { Analisis, TipoEspacio, TipoRecipienteId } from "@/lib/tipos";
+import { ETIQUETAS_RECIPIENTE } from "@/lib/tipos";
 
 type Paso =
   | "foto"
   | "ubicacion"
   | "espacio"
   | "analizando"
-  | "resultado";
+  | "resultado"
+  | "manual";
 
 type DataAnalizar = {
   analisis: Analisis;
@@ -27,6 +29,7 @@ type DataAnalizar = {
   cache: boolean;
   modelo: string | null;
   respaldo: boolean;
+  analisis_disponible: boolean;
 };
 
 type BusquedaItem = {
@@ -45,6 +48,7 @@ export function FlujoReportar() {
   const [analisis, setAnalisis] = useState<Analisis | null>(null);
   const [fotoHash, setFotoHash] = useState<string | null>(null);
   const [respaldo, setRespaldo] = useState(false);
+  const [analisisDisponible, setAnalisisDisponible] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [capture, setCapture] = useState<"environment" | undefined>(
     "environment",
@@ -132,9 +136,10 @@ export function FlujoReportar() {
       setAnalisis(json.data.analisis);
       setFotoHash(json.data.foto_hash);
       setRespaldo(json.data.respaldo);
+      setAnalisisDisponible(json.data.analisis_disponible);
       setPaso("resultado");
 
-      if (!json.data.analisis.es_valida) return;
+      if (!json.data.analisis_disponible || !json.data.analisis.es_valida) return;
 
       if (espacio === "casa" && opcionCasa === "A") {
         setMensajeFinal(
@@ -226,12 +231,32 @@ export function FlujoReportar() {
     }
   }
 
+  function confirmarTipoManual(tipo: TipoRecipienteId) {
+    setAnalisis({
+      es_valida: true,
+      motivo_rechazo: null,
+      tipo_recipiente: tipo,
+      agua_visible: "no_se_puede_determinar",
+      tiene_tapa: "no_se_puede_determinar",
+      larvas_visibles: "no_se_puede_determinar",
+      confianza_ia: 0,
+      explicacion:
+        "Elegiste el tipo de recipiente a mano, sin verificación de la IA. Revisa la acción del Minsa para este tipo.",
+      accion_recomendada: "reportar_a_autoridad",
+      origen_analisis: "manual",
+    });
+    setAnalisisDisponible(true);
+    setRespaldo(false);
+    setPaso("resultado");
+  }
+
   function reiniciar() {
     setPaso("foto");
     setAnalisis(null);
     setFotoBlob(null);
     setFotoHash(null);
     setRespaldo(false);
+    setAnalisisDisponible(true);
     setError(null);
     setEspacio(null);
     setOpcionCasa(null);
@@ -247,6 +272,7 @@ export function FlujoReportar() {
     espacio: "Paso 3 de 4 · ¿Dónde está?",
     analizando: "Paso 4 de 4 · Resultado",
     resultado: "Paso 4 de 4 · Resultado",
+    manual: "Paso 4 de 4 · Elegir a mano",
   };
 
   return (
@@ -482,6 +508,7 @@ export function FlujoReportar() {
             analisis={analisis}
             previewUrl={previewUrl}
             respaldo={respaldo}
+            analisisDisponible={analisisDisponible}
             mensajeFinal={mensajeFinal}
             soloRecomendacion={espacio === "casa" && opcionCasa === "A"}
             enviando={enviando}
@@ -491,7 +518,38 @@ export function FlujoReportar() {
                 : () => void enviarReporte()
             }
             onOtraFoto={reiniciar}
+            onReintentar={() => void analizarYContinuar()}
+            onElegirManual={() => setPaso("manual")}
           />
+        </div>
+      )}
+
+      {paso === "manual" && previewUrl && (
+        <div className="mt-4 flex flex-col gap-4">
+          <p className="text-[15px] text-navy/80">
+            Elige el tipo de recipiente que ves en la foto. No tendrá verificación
+            de la IA.
+          </p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={previewUrl}
+            alt="Foto del posible criadero reportado"
+            width={640}
+            height={480}
+            className="max-h-64 w-full rounded-2xl object-cover"
+          />
+          <div className="flex flex-col gap-2">
+            {Object.entries(ETIQUETAS_RECIPIENTE).map(([valor, etiqueta]) => (
+              <button
+                key={valor}
+                type="button"
+                onClick={() => confirmarTipoManual(valor as TipoRecipienteId)}
+                className="flex min-h-12 w-full items-center rounded-2xl border border-navy/15 bg-blanco px-4 text-left font-bold text-navy focus-visible:ring-4 focus-visible:ring-azul/40"
+              >
+                {etiqueta}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>

@@ -126,6 +126,10 @@ export async function crearReporte(args: {
       incidenciaX100mil: casos?.incidencia_x100mil,
       diasDesdeUltimoReporte: 0,
     });
+    // Un reporte manual nunca está verificado: su semáforo nunca es "baja".
+    if (args.analisis.origen_analisis === "manual" && desglose.semaforo === "baja") {
+      desglose.semaforo = "media";
+    }
     foco = await actualizarFoco(dup.id, {
       confirmaciones,
       prioridad: desglose.prioridad,
@@ -143,6 +147,10 @@ export async function crearReporte(args: {
       incidenciaX100mil: casos?.incidencia_x100mil,
       diasDesdeUltimoReporte: 0,
     });
+    // Un reporte manual nunca está verificado: su semáforo nunca es "baja".
+    if (args.analisis.origen_analisis === "manual" && desglose.semaforo === "baja") {
+      desglose.semaforo = "media";
+    }
     // casa B: visible_en_mapa = false; público = true
     const visible_en_mapa = args.espacio === "publico";
 

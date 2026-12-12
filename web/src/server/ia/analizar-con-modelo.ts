@@ -98,21 +98,22 @@ export async function analizarConReintentos(args: {
     : new Error("No se pudo validar el análisis de la foto");
 }
 
-/** Respaldo determinista si no hay API o fallan todos los modelos. */
-export function analisisRespaldoDeterminista(
-  espacio: "publico" | "casa",
-): Analisis {
+/**
+ * Respaldo honesto: no hay modelo disponible o todos los intentos fallaron.
+ * Nunca inventa un análisis de la foto real (ni recipiente, ni agua, ni confianza).
+ */
+export function analisisRespaldoDeterminista(): Analisis {
   return {
-    es_valida: true,
-    motivo_rechazo: null,
-    tipo_recipiente: "llanta",
-    agua_visible: "si",
-    tiene_tapa: "no_aplica",
+    es_valida: false,
+    motivo_rechazo: "no_se_pudo_analizar",
+    tipo_recipiente: null,
+    agua_visible: "no_se_puede_determinar",
+    tiene_tapa: "no_se_puede_determinar",
     larvas_visibles: "no_se_puede_determinar",
-    confianza_ia: 0.55,
+    confianza_ia: 0,
     explicacion:
-      "Análisis de respaldo (sin modelo): se asume una llanta con agua. Revisa tú la foto y la acción del Minsa.",
-    accion_recomendada:
-      espacio === "publico" ? "reportar_a_autoridad" : "eliminar",
+      "No pudimos analizar tu foto en este momento. Puedes intentarlo de nuevo o elegir el tipo de recipiente a mano.",
+    accion_recomendada: null,
+    origen_analisis: "ia",
   };
 }

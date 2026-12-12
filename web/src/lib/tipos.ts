@@ -6,6 +6,7 @@ export const MotivoRechazo = z.enum([
   "no_relacionada",
   "persona_en_primer_plano",
   "sin_recipiente_visible",
+  "no_se_pudo_analizar",
 ]);
 
 export const TipoRecipiente = z.enum([
@@ -42,6 +43,8 @@ export const TapaEstado = z.enum([
   "no_se_puede_determinar",
 ]);
 
+export const OrigenAnalisis = z.enum(["ia", "manual"]);
+
 export const AnalisisSchema = z.object({
   es_valida: z.boolean(),
   motivo_rechazo: MotivoRechazo.nullable(),
@@ -52,6 +55,7 @@ export const AnalisisSchema = z.object({
   confianza_ia: z.number().min(0).max(1),
   explicacion: z.string().max(240),
   accion_recomendada: AccionRecomendada.nullable(),
+  origen_analisis: OrigenAnalisis.default("ia"),
 });
 
 export type Analisis = z.infer<typeof AnalisisSchema>;
