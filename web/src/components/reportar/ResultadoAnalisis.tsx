@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { PictogramaRecipiente } from "@/components/pictogramas";
 import { Semaforo } from "@/components/ui/Semaforo";
+import { EtiquetaTransparencia } from "@/components/ui/EtiquetaTransparencia";
 import {
   ACCIONES_TEXTO,
   MENSAJE_VACIAR_NO_BASTA,
@@ -181,6 +182,7 @@ export function ResultadoAnalisis({
           Sin verificación de IA
         </span>
       )}
+      <EtiquetaTransparencia />
       <p className="text-[15px] text-navy">{analisis.explicacion}</p>
       {analisis.recomendacion_inmediata && (
         <p className="text-sm font-bold text-navy">{analisis.recomendacion_inmediata}</p>
