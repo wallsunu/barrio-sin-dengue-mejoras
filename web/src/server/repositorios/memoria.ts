@@ -1,5 +1,12 @@
 import "server-only";
-import type { Analisis, SemaforoNivel, TipoEspacio } from "@/lib/tipos";
+import type {
+  Analisis,
+  EstadoFoco,
+  MotivoDerivacionId,
+  SemaforoNivel,
+  TipoEspacio,
+  UnidadMunicipalId,
+} from "@/lib/tipos";
 import type { DesglosePrioridad } from "@/lib/prioridad";
 
 export type FocoRow = {
@@ -25,11 +32,19 @@ export type FocoRow = {
   nivel_confianza: string;
   semaforo_matriz: SemaforoNivel;
   desglose_prioridad: DesglosePrioridad | null;
-  estado: "pendiente" | "en_intervencion" | "resuelto" | "descartado";
+  estado: EstadoFoco;
   foto_despues_path: string | null;
   es_demo: boolean;
   creado_en: string;
   actualizado_en: string;
+  // Panel de Autoridad v2 (C0): override y datos de cierre/derivación.
+  // Requieren la migración 005 en Supabase; en memoria funcionan desde ya.
+  unidad_municipal: UnidadMunicipalId | null;
+  prioridad_ajustada: SemaforoNivel | null;
+  ajustado_por_autoridad: boolean;
+  motivo_derivacion: MotivoDerivacionId | null;
+  nota_cierre: string | null;
+  foto_cierre_path: string | null;
 };
 
 export type ReporteRow = {

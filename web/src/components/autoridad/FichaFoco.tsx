@@ -6,7 +6,20 @@ import { useRouter } from "next/navigation";
 import type { ApiRespuesta } from "@/lib/api";
 import { ACCIONES_TEXTO } from "@/content/minsa";
 import type { Analisis, AccionRecomendadaId, SemaforoNivel } from "@/lib/tipos";
-import { ETIQUETAS_RECIPIENTE, type TipoRecipienteId } from "@/lib/tipos";
+import {
+  ETIQUETAS_RECIPIENTE,
+  ETIQUETAS_AGUA_VISIBLE,
+  ETIQUETAS_ORGANISMO_VISIBLE,
+  ETIQUETAS_SENAL_VISUAL,
+  ETIQUETAS_UNIDAD_MUNICIPAL,
+  ETIQUETAS_MOTIVO_DERIVACION,
+  unidadMunicipalSugerida,
+  transicionValida,
+  type TipoRecipienteId,
+  type UnidadMunicipalId,
+  type MotivoDerivacionId,
+  type EstadoFoco,
+} from "@/lib/tipos";
 import type { DesglosePrioridad as Desglose } from "@/lib/prioridad";
 import { Semaforo } from "@/components/ui/Semaforo";
 import { EtiquetaTransparencia } from "@/components/ui/EtiquetaTransparencia";
@@ -23,7 +36,9 @@ type Detalle = {
     accion_recomendada: string;
     semaforo: SemaforoNivel;
     prioridad: number;
-    estado: string;
+    prioridad_etiqueta: SemaforoNivel;
+    score_certeza: number;
+    estado: EstadoFoco;
     confirmaciones: number;
     explicacion_ia: string | null;
     desglose_prioridad: Desglose | null;
@@ -32,6 +47,12 @@ type Detalle = {
     fotos_firmadas: string[];
     foto_despues_firmada: string | null;
     creado_en: string;
+    diris: string | null;
+    unidad_municipal: UnidadMunicipalId | null;
+    prioridad_ajustada: SemaforoNivel | null;
+    ajustado_por_autoridad: boolean;
+    motivo_derivacion: MotivoDerivacionId | null;
+    nota_cierre: string | null;
   };
   reportes: {
     id: string;
@@ -50,6 +71,12 @@ type Detalle = {
 
 type Props = { focoId: string; ubigeo?: string };
 
+const ETIQUETA_PRIORIDAD: Record<SemaforoNivel, string> = {
+  alta: "Alta",
+  media: "Media",
+  baja: "Baja",
+};
+
 export function FichaFoco({ focoId, ubigeo }: Props) {
   const router = useRouter();
   const [data, setData] = useState<Detalle | null>(null);
@@ -59,6 +86,10 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
   const [fotoDespues, setFotoDespues] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [confirmarDescarte, setConfirmarDescarte] = useState(false);
+  const [confirmarDerivar, setConfirmarDerivar] = useState(false);
+  const [motivoDerivacion, setMotivoDerivacion] = useState<MotivoDerivacionId | "">("");
+  const [prioridadOverride, setPrioridadOverride] = useState<SemaforoNivel | "">("");
+  const [unidadOverride, setUnidadOverride] = useState<UnidadMunicipalId | "">("");
 
   async function cargar() {
     setError(null);
@@ -69,6 +100,19 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
       return;
     }
     setData(json.data);
+    // Precarga el override con la sugerencia (punto 3), solo la primera vez
+    // que se carga el foco (si la autoridad ya empezó a editar, no se pisa).
+    setPrioridadOverride((actual) =>
+      actual === ""
+        ? json.data.foco.prioridad_ajustada ?? json.data.foco.semaforo
+        : actual,
+    );
+    setUnidadOverride((actual) =>
+      actual === ""
+        ? json.data.foco.unidad_municipal ??
+          unidadMunicipalSugerida(json.data.foco.tipo_recipiente as TipoRecipienteId)
+        : actual,
+    );
   }
 
   useEffect(() => {
@@ -77,7 +121,7 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
   }, [focoId]);
 
   async function cambiarEstado(
-    estado: "en_intervencion" | "resuelto" | "descartado",
+    estado: "en_revision" | "en_intervencion" | "resuelto" | "derivado" | "descartado",
   ) {
     setEnviando(true);
     setAviso(null);
@@ -87,12 +131,7 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
       form.append("estado", estado);
       form.append("autoridad", "Municipalidad (demo)");
       if (nota.trim()) form.append("nota", nota.trim());
-      if (estado === "resuelto") {
-        if (!fotoDespues) {
-          setError("Para marcar resuelto debes subir la foto del después.");
-          setEnviando(false);
-          return;
-        }
+      if (estado === "resuelto" && fotoDespues) {
         form.append("foto_despues", fotoDespues);
       }
       if (estado === "descartado" && !nota.trim()) {
@@ -100,6 +139,16 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
         setEnviando(false);
         return;
       }
+      if (estado === "derivado") {
+        if (!motivoDerivacion) {
+          setError("Para derivar elige el motivo.");
+          setEnviando(false);
+          return;
+        }
+        form.append("motivo_derivacion", motivoDerivacion);
+      }
+      if (prioridadOverride) form.append("prioridad_ajustada", prioridadOverride);
+      if (unidadOverride) form.append("unidad_municipal", unidadOverride);
 
       const res = await fetch(`/api/autoridad/focos/${focoId}`, {
         method: "PATCH",
@@ -115,6 +164,7 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
       }
       setAviso(json.data.mensaje);
       setConfirmarDescarte(false);
+      setConfirmarDerivar(false);
       setNota("");
       setFotoDespues(null);
       await cargar();
@@ -175,11 +225,22 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
         <div>
           <h1 className="font-titulo text-2xl text-navy">{titulo}</h1>
           <p className="text-sm text-navy/70">
-            {foco.distrito}
-            {foco.es_vivienda ? " · vivienda, con consentimiento" : " · espacio público"}
+            {foco.distrito} · espacio público
+            {foco.diris ? ` · ${foco.diris}` : ""}
           </p>
-          <div className="mt-2">
+          <div className="mt-2 flex flex-wrap items-center gap-3">
             <Semaforo nivel={foco.semaforo} />
+            <span className="text-sm font-bold text-navy">
+              Prioridad: {ETIQUETA_PRIORIDAD[foco.prioridad_etiqueta]}
+            </span>
+            <span className="text-sm text-navy/70">
+              Score de certeza: {foco.score_certeza}%
+            </span>
+            {foco.ajustado_por_autoridad && (
+              <span className="rounded-full bg-amarillo/30 px-2 py-0.5 text-xs font-bold text-navy">
+                Ajustado por autoridad
+              </span>
+            )}
           </div>
           <EtiquetaTransparencia className="mt-2" />
         </div>
@@ -205,6 +266,52 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
           Confirmaciones vecinales: {foco.confirmaciones}
         </p>
       </section>
+
+      {(() => {
+        const ultimoReporte = data.reportes[0];
+        const a = ultimoReporte?.analisis;
+        if (!a) return null;
+        return (
+          <section className="mt-4 rounded-2xl border border-navy/10 bg-blanco p-4">
+            <h2 className="font-titulo text-xl text-navy">Diagnóstico de la IA</h2>
+            <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="font-bold text-navy">Tipo de recipiente</dt>
+                <dd className="text-navy/80">
+                  {ETIQUETAS_RECIPIENTE[a.tipo_recipiente as TipoRecipienteId] ??
+                    "No se pudo determinar"}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-bold text-navy">Agua visible</dt>
+                <dd className="text-navy/80">
+                  {ETIQUETAS_AGUA_VISIBLE[a.agua_visible]}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-bold text-navy">Posible organismo</dt>
+                <dd className="text-navy/80">
+                  {ETIQUETAS_ORGANISMO_VISIBLE[a.posible_organismo_visible]}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-bold text-navy">Señales visuales</dt>
+                <dd className="text-navy/80">
+                  {a.senales_visuales.length > 0
+                    ? a.senales_visuales
+                        .map((s) => ETIQUETAS_SENAL_VISUAL[s])
+                        .join(", ")
+                    : "Ninguna registrada"}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="font-bold text-navy">Explicación de la IA</dt>
+                <dd className="text-navy/80">{a.explicacion}</dd>
+              </div>
+            </dl>
+          </section>
+        );
+      })()}
 
       {foco.fotos_firmadas.length > 0 && (
         <section className="mt-4 rounded-2xl border border-navy/10 bg-blanco p-4">
@@ -277,7 +384,35 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
         </p>
 
         <label className="block text-sm">
-          <span className="font-bold">Nota (obligatoria para descartar)</span>
+          <span className="font-bold text-navy">Prioridad (override)</span>
+          <select
+            value={prioridadOverride}
+            onChange={(e) => setPrioridadOverride(e.target.value as SemaforoNivel)}
+            className="mt-1 min-h-11 w-full rounded-lg border border-navy/15 bg-blanco px-2"
+          >
+            <option value="alta">Alta</option>
+            <option value="media">Media</option>
+            <option value="baja">Baja</option>
+          </select>
+        </label>
+
+        <label className="block text-sm">
+          <span className="font-bold text-navy">Unidad municipal (override)</span>
+          <select
+            value={unidadOverride}
+            onChange={(e) => setUnidadOverride(e.target.value as UnidadMunicipalId)}
+            className="mt-1 min-h-11 w-full rounded-lg border border-navy/15 bg-blanco px-2"
+          >
+            {Object.entries(ETIQUETAS_UNIDAD_MUNICIPAL).map(([valor, etiqueta]) => (
+              <option key={valor} value={valor}>
+                {etiqueta}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block text-sm">
+          <span className="font-bold">Nota (obligatoria para descartar o derivar)</span>
           <textarea
             value={nota}
             onChange={(e) => setNota(e.target.value)}
@@ -287,9 +422,7 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
         </label>
 
         <label className="block text-sm">
-          <span className="font-bold">
-            Foto del después (obligatoria para resuelto)
-          </span>
+          <span className="font-bold">Foto del cierre (opcional)</span>
           <input
             type="file"
             accept="image/*"
@@ -299,55 +432,132 @@ export function FichaFoco({ focoId, ubigeo }: Props) {
         </label>
 
         <div className="flex flex-col gap-2 pt-2">
-          <button
-            type="button"
-            disabled={enviando || foco.estado === "en_intervencion"}
-            onClick={() => void cambiarEstado("en_intervencion")}
-            className="flex min-h-14 items-center justify-center rounded-full bg-azul font-titulo text-blanco shadow-sticker focus-visible:ring-4 focus-visible:ring-azul/40 disabled:opacity-50"
-          >
-            Marcar en intervención
-          </button>
-          <button
-            type="button"
-            disabled={enviando || foco.estado === "resuelto"}
-            onClick={() => void cambiarEstado("resuelto")}
-            className="flex min-h-14 items-center justify-center rounded-full bg-verde font-titulo text-blanco shadow-sticker focus-visible:ring-4 focus-visible:ring-azul/40 disabled:opacity-50"
-          >
-            Marcar resuelto (subir foto del después)
-          </button>
-          {!confirmarDescarte ? (
+          {transicionValida(foco.estado, "en_revision") && (
             <button
               type="button"
-              disabled={enviando || foco.estado === "descartado"}
-              onClick={() => setConfirmarDescarte(true)}
-              className="flex min-h-14 items-center justify-center rounded-full border border-navy/20 bg-blanco font-bold text-navy focus-visible:ring-4 focus-visible:ring-azul/40 disabled:opacity-50"
+              disabled={enviando}
+              onClick={() => void cambiarEstado("en_revision")}
+              className="flex min-h-14 items-center justify-center rounded-full bg-azul font-titulo text-blanco shadow-sticker focus-visible:ring-4 focus-visible:ring-azul/40 disabled:opacity-50"
             >
-              Descartar
+              Marcar en revisión
             </button>
-          ) : (
-            <div className="rounded-2xl border border-rojo/30 bg-blanco p-3">
-              <p className="text-sm text-navy">
-                ¿Confirmas descartar este foco? La nota es obligatoria.
-              </p>
-              <div className="mt-3 flex gap-2">
-                <button
-                  type="button"
-                  disabled={enviando}
-                  onClick={() => void cambiarEstado("descartado")}
-                  className="flex min-h-11 flex-1 items-center justify-center rounded-full bg-rojo font-titulo text-blanco focus-visible:ring-4 focus-visible:ring-azul/40"
-                >
-                  Confirmar descarte
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmarDescarte(false)}
-                  className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-navy/15 font-bold"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </div>
           )}
+          {transicionValida(foco.estado, "en_intervencion") && (
+            <button
+              type="button"
+              disabled={enviando}
+              onClick={() => void cambiarEstado("en_intervencion")}
+              className="flex min-h-14 items-center justify-center rounded-full bg-azul font-titulo text-blanco shadow-sticker focus-visible:ring-4 focus-visible:ring-azul/40 disabled:opacity-50"
+            >
+              Marcar en intervención
+            </button>
+          )}
+          {transicionValida(foco.estado, "resuelto") && (
+            <button
+              type="button"
+              disabled={enviando}
+              onClick={() => void cambiarEstado("resuelto")}
+              className="flex min-h-14 items-center justify-center rounded-full bg-verde font-titulo text-blanco shadow-sticker focus-visible:ring-4 focus-visible:ring-azul/40 disabled:opacity-50"
+            >
+              Marcar resuelto
+            </button>
+          )}
+
+          {transicionValida(foco.estado, "derivado") &&
+            (!confirmarDerivar ? (
+              <button
+                type="button"
+                disabled={enviando}
+                onClick={() => setConfirmarDerivar(true)}
+                className="flex min-h-14 items-center justify-center rounded-full border border-navy/20 bg-blanco font-bold text-navy focus-visible:ring-4 focus-visible:ring-azul/40 disabled:opacity-50"
+              >
+                Derivar / No procede
+              </button>
+            ) : (
+              <div className="rounded-2xl border border-navy/15 bg-blanco p-3">
+                <label className="block text-sm">
+                  <span className="font-bold text-navy">Motivo (obligatorio)</span>
+                  <select
+                    value={motivoDerivacion}
+                    onChange={(e) =>
+                      setMotivoDerivacion(e.target.value as MotivoDerivacionId)
+                    }
+                    className="mt-1 min-h-11 w-full rounded-lg border border-navy/15 bg-blanco px-2"
+                  >
+                    <option value="">Elige un motivo…</option>
+                    {Object.entries(ETIQUETAS_MOTIVO_DERIVACION).map(
+                      ([valor, etiqueta]) => (
+                        <option key={valor} value={valor}>
+                          {etiqueta}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={enviando}
+                    onClick={() => void cambiarEstado("derivado")}
+                    className="flex min-h-11 flex-1 items-center justify-center rounded-full bg-azul font-titulo text-blanco focus-visible:ring-4 focus-visible:ring-azul/40"
+                  >
+                    Confirmar derivación
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmarDerivar(false)}
+                    className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-navy/15 font-bold"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ))}
+
+          {transicionValida(foco.estado, "descartado") &&
+            (!confirmarDescarte ? (
+              <button
+                type="button"
+                disabled={enviando}
+                onClick={() => setConfirmarDescarte(true)}
+                className="flex min-h-14 items-center justify-center rounded-full border border-navy/20 bg-blanco font-bold text-navy focus-visible:ring-4 focus-visible:ring-azul/40 disabled:opacity-50"
+              >
+                Descartar
+              </button>
+            ) : (
+              <div className="rounded-2xl border border-rojo/30 bg-blanco p-3">
+                <p className="text-sm text-navy">
+                  ¿Confirmas descartar este foco? La nota es obligatoria.
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={enviando}
+                    onClick={() => void cambiarEstado("descartado")}
+                    className="flex min-h-11 flex-1 items-center justify-center rounded-full bg-rojo font-titulo text-blanco focus-visible:ring-4 focus-visible:ring-azul/40"
+                  >
+                    Confirmar descarte
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmarDescarte(false)}
+                    className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-navy/15 font-bold"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ))}
+
+          {!transicionValida(foco.estado, "en_revision") &&
+            !transicionValida(foco.estado, "en_intervencion") &&
+            !transicionValida(foco.estado, "resuelto") &&
+            !transicionValida(foco.estado, "derivado") &&
+            !transicionValida(foco.estado, "descartado") && (
+              <p className="text-sm text-navy/70">
+                Este foco ya está en un estado final. No se puede reabrir.
+              </p>
+            )}
         </div>
       </section>
     </div>

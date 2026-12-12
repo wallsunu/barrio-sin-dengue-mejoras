@@ -25,9 +25,26 @@ export async function GET(
 }
 
 const PatchMeta = z.object({
-  estado: z.enum(["pendiente", "en_intervencion", "resuelto", "descartado"]),
+  estado: z.enum([
+    "pendiente",
+    "en_revision",
+    "en_intervencion",
+    "resuelto",
+    "derivado",
+    "descartado",
+  ]),
   nota: z.string().max(500).optional().nullable(),
   autoridad: z.string().max(120).optional().nullable(),
+  // Panel de Autoridad v2 (C0): override editable y derivación.
+  unidad_municipal: z
+    .enum(["limpieza_publica", "parques_y_jardines", "salud_y_sanidad", "fiscalizacion"])
+    .optional()
+    .nullable(),
+  prioridad_ajustada: z.enum(["alta", "media", "baja"]).optional().nullable(),
+  motivo_derivacion: z
+    .enum(["diris", "sedapal", "mml", "no_corresponde"])
+    .optional()
+    .nullable(),
 });
 
 export async function PATCH(
@@ -46,6 +63,9 @@ export async function PATCH(
         estado: form.get("estado"),
         nota: form.get("nota") || null,
         autoridad: form.get("autoridad") || null,
+        unidad_municipal: form.get("unidad_municipal") || null,
+        prioridad_ajustada: form.get("prioridad_ajustada") || null,
+        motivo_derivacion: form.get("motivo_derivacion") || null,
       });
       const archivo = form.get("foto_despues");
       if (archivo instanceof File && archivo.size > 0) {
@@ -61,19 +81,24 @@ export async function PATCH(
       nota: meta.nota,
       autoridad: meta.autoridad,
       foto_despues: foto,
+      unidad_municipal: meta.unidad_municipal,
+      prioridad_ajustada: meta.prioridad_ajustada,
+      motivo_derivacion: meta.motivo_derivacion,
     });
+
+    const MENSAJES: Record<typeof meta.estado, string> = {
+      pendiente: "Estado actualizado",
+      en_revision: "Foco marcado en revisión",
+      en_intervencion: "Foco marcado en intervención",
+      resuelto: "Foco marcado como resuelto",
+      derivado: "Foco derivado",
+      descartado: "Foco descartado",
+    };
 
     return NextResponse.json(
       ok({
         foco,
-        mensaje:
-          meta.estado === "resuelto"
-            ? "Foco marcado como resuelto"
-            : meta.estado === "en_intervencion"
-              ? "Foco marcado en intervención"
-              : meta.estado === "descartado"
-                ? "Foco descartado"
-                : "Estado actualizado",
+        mensaje: MENSAJES[meta.estado],
       }),
     );
   } catch (e) {

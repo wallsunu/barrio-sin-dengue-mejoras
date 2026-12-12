@@ -5,12 +5,18 @@ import {
   memoriaFotos,
   memoriaFocos,
   memoriaHistorial,
+  memoriaRechazos,
   memoriaReportes,
   type FocoRow,
   type HistorialRow,
   type ReporteRow,
 } from "./memoria";
 
+/**
+ * Privacidad (Panel de Autoridad v2, punto 8): el panel de autoridad nunca
+ * debe recibir focos de vivienda (`espacio = 'casa'`), ni sus fotos. Se
+ * excluyen aquí, en el repositorio, no solo en la interfaz.
+ */
 export async function listarFocosPorUbigeo(ubigeo: string): Promise<FocoRow[]> {
   const sb = getSupabase();
   if (sb) {
@@ -18,12 +24,13 @@ export async function listarFocosPorUbigeo(ubigeo: string): Promise<FocoRow[]> {
       .from("focos")
       .select("*")
       .eq("ubigeo", ubigeo)
+      .neq("espacio", "casa")
       .order("prioridad", { ascending: false });
     if (error) throw error;
     return (data ?? []) as FocoRow[];
   }
   return memoriaFocos
-    .filter((f) => f.ubigeo === ubigeo)
+    .filter((f) => f.ubigeo === ubigeo && f.espacio !== "casa")
     .sort((a, b) => b.prioridad - a.prioridad);
 }
 
@@ -40,6 +47,7 @@ export async function listarFocosPorDistritoNombre(args: {
       .ilike("departamento", args.departamento)
       .ilike("provincia", args.provincia)
       .ilike("distrito", args.distrito)
+      .neq("espacio", "casa")
       .order("prioridad", { ascending: false });
     if (error) throw error;
     return (data ?? []) as FocoRow[];
@@ -52,9 +60,45 @@ export async function listarFocosPorDistritoNombre(args: {
       (f) =>
         (f.departamento ?? "").toUpperCase() === dep &&
         (f.provincia ?? "").toUpperCase() === prov &&
-        (f.distrito ?? "").toUpperCase() === dist,
+        (f.distrito ?? "").toUpperCase() === dist &&
+        f.espacio !== "casa",
     )
     .sort((a, b) => b.prioridad - a.prioridad);
+}
+
+/** Todos los focos públicos activos, para la opción "Todos los distritos" del Panel de Autoridad v2. */
+export async function listarTodosLosFocosPublicos(): Promise<FocoRow[]> {
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb
+      .from("focos")
+      .select("*")
+      .neq("espacio", "casa")
+      .order("prioridad", { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as FocoRow[];
+  }
+  return memoriaFocos
+    .filter((f) => f.espacio !== "casa")
+    .sort((a, b) => b.prioridad - a.prioridad);
+}
+
+/**
+ * Cuenta las fotos que la IA rechazó (tabla `rechazos`), para el KPI "Ruido
+ * filtrado por IA" del Panel de Autoridad v2. `rechazos` no guarda
+ * ubicación (se rechazan antes de elegir el lugar), así que el conteo es
+ * global, no por distrito — decisión documentada en el PR.
+ */
+export async function contarRechazos(): Promise<number> {
+  const sb = getSupabase();
+  if (sb) {
+    const { count, error } = await sb
+      .from("rechazos")
+      .select("*", { count: "exact", head: true });
+    if (error) throw error;
+    return count ?? 0;
+  }
+  return memoriaRechazos.length;
 }
 
 export async function listarReportesDeFoco(focoId: string): Promise<ReporteRow[]> {

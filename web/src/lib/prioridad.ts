@@ -97,6 +97,22 @@ export function factorRecencia(diasDesdeUltimoReporte: number): number {
   return Math.max(0, 1 - diasDesdeUltimoReporte / 14);
 }
 
+/**
+ * Score de certeza visual (0-100, Panel de Autoridad v2): combina
+ * `confianza_ia` (numérico 0-1, legado) con `nivel_confianza` (B1), sin
+ * mezclarlo con el riesgo entomológico ni con la prioridad. Es un promedio
+ * simple de ambas lecturas; decisión documentada en el PR, ajustable si la
+ * autoridad lo pide.
+ */
+export function scoreCerteza(args: {
+  confianza_ia: number;
+  nivel_confianza: NivelConfianzaId;
+}): number {
+  const porConfianzaIa = Math.round(args.confianza_ia * 100);
+  const porNivel = Math.round(PESO_CONFIANZA[args.nivel_confianza] * 100);
+  return Math.round((porConfianzaIa + porNivel) / 2);
+}
+
 export function semaforoDePrioridad(prioridad: number): SemaforoNivel {
   if (prioridad >= UMBRALES_SEMAFORO.alta) return "alta";
   if (prioridad >= UMBRALES_SEMAFORO.media) return "media";
